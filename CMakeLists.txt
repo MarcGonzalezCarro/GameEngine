@@ -1,6 +1,8 @@
+
 cmake_minimum_required(VERSION 3.10)
 
 project(SuperEngine CXX)
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -12,38 +14,44 @@ find_package(glm CONFIG REQUIRED)
 find_package(DevIL REQUIRED)
 find_package(assimp CONFIG REQUIRED)
 
-add_executable(SuperEngine 
-Source/Main.cpp 
-Source/Engine.cpp 
-Source/Input.cpp 
-Source/Log.cpp 
-Source/Window.cpp
-Source/Render.cpp
-Source/Editor.cpp
-Source/Camera.cpp
-Source/ResourceManager.cpp
-Source/Scene/Scene.cpp
-Source/Scene/GameObject.cpp
-Source/Scene/Component.cpp
-Source/Components/Transform.cpp
-Source/Components/MeshRenderer.cpp
-Source/Components/TextureComponent.cpp
+add_executable(SuperEngine
+    Source/Main.cpp
+    Source/Engine.cpp
+    Source/Input.cpp
+    Source/Log.cpp
+    Source/Window.cpp
+    Source/Render.cpp
+    Source/Editor.cpp
+    Source/Camera.cpp
+    Source/ResourceManager.cpp
+    Source/AssetDatabase.cpp
+    Source/MeshSerializer.cpp
 
-Include/Engine.h
-Include/Input.h
-Include/Log.h
-Include/Module.h
-Include/Window.h
-Include/Render.h
-Include/Editor.h
-Include/Camera.h
-Include/ResourceManager.h
-Include/Scene/Scene.h
-Include/Scene/GameObject.h
-Include/Scene/Component.h
-Include/Components/Transform.h
-Include/Components/MeshRenderer.h
-Include/Components/TextureComponent.h
+    Source/Scene/Scene.cpp
+    Source/Scene/GameObject.cpp
+    Source/Scene/Component.cpp
+    Source/Components/Transform.cpp
+    Source/Components/MeshRenderer.cpp
+    Source/Components/TextureComponent.cpp
+
+    Include/Engine.h
+    Include/Input.h
+    Include/Log.h
+    Include/Module.h
+    Include/Window.h
+    Include/Render.h
+    Include/Editor.h
+    Include/Camera.h
+    Include/ResourceManager.h
+    Include/AssetDatabase.h
+    Include/MeshSerializer.h
+
+    Include/Scene/Scene.h
+    Include/Scene/GameObject.h
+    Include/Scene/Component.h
+    Include/Components/Transform.h
+    Include/Components/MeshRenderer.h
+    Include/Components/TextureComponent.h
 )
 
 target_include_directories(SuperEngine PRIVATE

@@ -22,7 +22,7 @@
 #include <map>
 #include <random>
 #include <sstream>
-
+#include "MeshSerializer.h"
 
 namespace
 {
@@ -315,11 +315,19 @@ bool ResourceManager::Awake()
 // Called before the first frame
 bool ResourceManager::Start()
 {
-    LOG("Assets::Start");
+    LOG("ResourceManager::Start");
 
-    bool ret = true;
+    if (!assetDatabase.Refresh("Assets"))
+    {
+        LOG("WARNING: AssetDatabase could not scan Assets");
+    }
+    else
+    {
+        LOG("AssetDatabase initialized: %d assets registered",
+            static_cast<int>(assetDatabase.GetAssetCount()));
+    }
 
-    return ret;
+    return true;
 }
 
 
@@ -447,6 +455,41 @@ bool ResourceManager::LoadModel(const char* file_path)
         }
     }
 
+    std::string modelGUID;
+
+    if (IsInsideAssetsDirectory(modelPath))
+    {
+        LOG("Looking for asset path: %s", modelPath.c_str());
+
+        for (const AssetInfo& asset : assetDatabase.GetAssets())
+        {
+            LOG("Registered asset: %s | GUID: %s",
+                asset.path.c_str(),
+                asset.guid.c_str());
+        }
+
+        const AssetInfo* assetInfo =
+            assetDatabase.FindByPath(modelPath);
+
+        // Si el archivo se ha añadido después del escaneo inicial,
+        // actualizar la base de datos.
+        if (assetInfo == nullptr)
+        {
+            assetDatabase.Refresh("Assets");
+
+            assetInfo = assetDatabase.FindByPath(modelPath);
+        }
+
+        if (assetInfo != nullptr)
+        {
+            modelGUID = assetInfo->guid;
+        }
+        else
+        {
+            LOG("ERROR: Model not registered in AssetDatabase: %s",
+                modelPath.c_str());
+        }
+    }
 
     std::string modelName = modelPath.substr(lastSlash + 1);
 
@@ -499,6 +542,7 @@ bool ResourceManager::LoadModel(const char* file_path)
         scene->mNumMeshes
     );
 
+    const size_t firstMeshIndex = meshes.size();
 
     // ========================================================
     // ITERAR MESHES
@@ -717,11 +761,7 @@ bool ResourceManager::LoadModel(const char* file_path)
         // GUARDAR MESH
         // ====================================================
 
-        const size_t meshIndex = meshes.size();
-
-        meshes.push_back(std::move(mesh));
-
-        // Obtener el nombre original del mesh desde Assimp.
+       // Obtener el nombre original del mesh desde Assimp.
         std::string meshName = ai_mesh->mName.C_Str();
 
         // Si el mesh no tiene nombre, utilizar uno por defecto.
@@ -729,6 +769,13 @@ bool ResourceManager::LoadModel(const char* file_path)
         {
             meshName = "Mesh" + std::to_string(i);
         }
+
+        // Guardar el nombre dentro del propio Mesh.
+        mesh.name = meshName;
+
+        const size_t meshIndex = meshes.size();
+
+        meshes.push_back(std::move(mesh));
 
         GameObject& meshObject =
             modelObject.CreateChild(meshName);
@@ -742,7 +789,36 @@ bool ResourceManager::LoadModel(const char* file_path)
         meshRenderer->SetMeshIndex(meshIndex);
     }
 
+    // ========================================================
+    // SERIALIZAR MODELO EN LIBRARY
+    // ========================================================
 
+    if (!modelGUID.empty())
+    {
+        std::string binaryPath;
+
+        if (MeshSerializer::SaveModel(
+            meshes,
+            firstMeshIndex,
+            modelGUID,
+            binaryPath))
+        {
+            LOG("Model serialized successfully: %s",
+                binaryPath.c_str());
+        }
+        else
+        {
+            LOG("ERROR: Could not serialize model: %s",
+                modelPath.c_str());
+
+            aiReleaseImport(scene);
+            return false;
+        }
+    }
+    else
+    {
+        LOG("Model is outside Assets. Skipping Library serialization.");
+    }
     // ========================================================
     // LIBERAR ASSIMP
     // ========================================================

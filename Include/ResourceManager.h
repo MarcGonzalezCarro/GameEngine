@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Module.h"
+#include "AssetDatabase.h"
 
 #include <vector>
 
@@ -34,6 +35,9 @@ struct Mesh
     GLuint num_indices = 0;
     GLuint* indices = nullptr;
 
+    // Nombre del mesh
+    std::string name;
+
     // Material
     std::string diffuseTexture;
     glm::vec4 diffuseColor = glm::vec4(1.0f);
@@ -62,6 +66,7 @@ struct Mesh
         num_indices = other.num_indices;
         indices = other.indices;
 
+        name = std::move(other.name);
         diffuseTexture = std::move(other.diffuseTexture);
         diffuseColor = other.diffuseColor;
 
@@ -86,6 +91,7 @@ struct Mesh
             num_indices = other.num_indices;
             indices = other.indices;
 
+            name = std::move(other.name);
             diffuseTexture = std::move(other.diffuseTexture);
             diffuseColor = other.diffuseColor;
 
@@ -161,6 +167,19 @@ public:
         Texture& texture
     );
 
+    // --------------------------------------------------------
+    // ASSET DATABASE
+    // --------------------------------------------------------
+
+    AssetDatabase& GetAssetDatabase()
+    {
+        return assetDatabase;
+    }
+
+    const AssetDatabase& GetAssetDatabase() const
+    {
+        return assetDatabase;
+    }
 private:
 
     // --------------------------------------------------------
@@ -168,4 +187,6 @@ private:
     // --------------------------------------------------------
 
     std::vector<Mesh> meshes;
+
+    AssetDatabase assetDatabase;
 };
