@@ -27,6 +27,7 @@ add_executable(SuperEngine
     Source/AssetDatabase.cpp
     Source/MeshSerializer.cpp
     Source/ModelImporter.cpp
+    Source/TextureSerializer.cpp
 
     Source/Scene/Scene.cpp
     Source/Scene/GameObject.cpp
@@ -46,6 +47,7 @@ add_executable(SuperEngine
     Include/ResourceManager.h
     Include/AssetDatabase.h
     Include/MeshSerializer.h
+    Include/TextureSerializer.h
     
     Include/ModelImporter.h
     Include/Mesh.h

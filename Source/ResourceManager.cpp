@@ -4,6 +4,7 @@
 
 #include "ResourceManager.h"
 #include "ModelImporter.h"
+#include "TextureSerializer.h"
 #include "Log.h"
 #include "Engine.h"
 #include "Scene/Scene.h"
@@ -538,6 +539,66 @@ bool ResourceManager::Start()
         }
 
         LOG("Model binary generated successfully: %s",
+            outputBinaryPath.c_str());
+    }
+
+    // ------------------------------------------------------------
+// REGENERATE MISSING TEXTURE BINARIES
+// ------------------------------------------------------------
+
+    for (const AssetInfo& asset : assets)
+    {
+        if (asset.assetType != "texture")
+            continue;
+
+        const std::string folderName = asset.guid.substr(0, 2);
+
+        const fs::path binaryPath =
+            libraryRoot / "Textures" / folderName /
+            (asset.guid + ".texturebin");
+
+        error.clear();
+
+        // Si ya existe, no necesitamos volver a importarla.
+        if (fs::is_regular_file(binaryPath, error))
+        {
+            LOG("Texture binary already exists: %s",
+                binaryPath.string().c_str());
+
+            continue;
+        }
+
+        LOG("Texture binary missing. Regenerating: %s",
+            asset.path.c_str());
+
+        // Importar la textura original utilizando DevIL.
+        Texture importedTexture;
+
+        if (!LoadTexture(
+            asset.path.c_str(),
+            importedTexture))
+        {
+            LOG("ERROR: Could not import texture: %s",
+                asset.path.c_str());
+
+            return false;
+        }
+
+        // Guardar en nuestro formato binario.
+        std::string outputBinaryPath;
+
+        if (!TextureSerializer::SaveTexture(
+            importedTexture,
+            asset.guid,
+            outputBinaryPath))
+        {
+            LOG("ERROR: Could not serialize texture: %s",
+                asset.path.c_str());
+
+            return false;
+        }
+
+        LOG("Texture binary generated successfully: %s",
             outputBinaryPath.c_str());
     }
 
