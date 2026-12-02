@@ -2,9 +2,10 @@
 
 #include "Module.h"
 #include "AssetDatabase.h"
+#include "Mesh.h"
 
 #include <vector>
-
+#include <filesystem>
 #include <assimp/cimport.h>
 #include <assimp/scene.h>
 #include <assimp/postprocess.h>
@@ -21,93 +22,6 @@ struct Texture
 
     std::vector<unsigned char> pixels;
 };
-
-// ============================================================
-// MESH
-// Datos de geometría almacenados en CPU
-// ============================================================
-
-struct Mesh
-{
-    // Vértices
-    GLuint num_vertices = 0;
-    float* vertices = nullptr;
-
-    // Índices
-    GLuint num_indices = 0;
-    GLuint* indices = nullptr;
-
-    // Nombre del mesh
-    std::string name;
-
-    // Material
-    std::string diffuseTexture;
-    glm::vec4 diffuseColor = glm::vec4(1.0f);
-
-    Mesh() = default;
-
-    ~Mesh()
-    {
-        delete[] vertices;
-        delete[] indices;
-
-        vertices = nullptr;
-        indices = nullptr;
-    }
-
-    // Evitar copias accidentales
-    Mesh(const Mesh&) = delete;
-    Mesh& operator=(const Mesh&) = delete;
-
-    // Constructor de movimiento
-    Mesh(Mesh&& other) noexcept
-    {
-        num_vertices = other.num_vertices;
-        vertices = other.vertices;
-
-        num_indices = other.num_indices;
-        indices = other.indices;
-
-        name = std::move(other.name);
-        diffuseTexture = std::move(other.diffuseTexture);
-        diffuseColor = other.diffuseColor;
-
-        other.num_vertices = 0;
-        other.vertices = nullptr;
-
-        other.num_indices = 0;
-        other.indices = nullptr;
-    }
-
-    // Operador de movimiento
-    Mesh& operator=(Mesh&& other) noexcept
-    {
-        if (this != &other)
-        {
-            delete[] vertices;
-            delete[] indices;
-
-            num_vertices = other.num_vertices;
-            vertices = other.vertices;
-
-            num_indices = other.num_indices;
-            indices = other.indices;
-
-            name = std::move(other.name);
-            diffuseTexture = std::move(other.diffuseTexture);
-            diffuseColor = other.diffuseColor;
-
-            other.num_vertices = 0;
-            other.vertices = nullptr;
-
-            other.num_indices = 0;
-            other.indices = nullptr;
-        }
-
-        return *this;
-    }
-};
-
 
 // ============================================================
 // ASSETS
@@ -195,4 +109,12 @@ private:
     std::vector<Mesh> meshes;
 
     AssetDatabase assetDatabase;
+
+    // --------------------------------------------------------
+    // PROJECT PATHS
+    // --------------------------------------------------------
+
+    std::filesystem::path projectRoot;
+    std::filesystem::path assetsRoot;
+    std::filesystem::path libraryRoot;
 };

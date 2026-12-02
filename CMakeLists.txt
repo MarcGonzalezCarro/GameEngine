@@ -26,6 +26,7 @@ add_executable(SuperEngine
     Source/ResourceManager.cpp
     Source/AssetDatabase.cpp
     Source/MeshSerializer.cpp
+    Source/ModelImporter.cpp
 
     Source/Scene/Scene.cpp
     Source/Scene/GameObject.cpp
@@ -45,7 +46,9 @@ add_executable(SuperEngine
     Include/ResourceManager.h
     Include/AssetDatabase.h
     Include/MeshSerializer.h
-
+    
+    Include/ModelImporter.h
+    Include/Mesh.h
     Include/Scene/Scene.h
     Include/Scene/GameObject.h
     Include/Scene/Component.h
@@ -57,7 +60,9 @@ add_executable(SuperEngine
 target_include_directories(SuperEngine PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Include
 )
-
+target_compile_definitions(SuperEngine PRIVATE
+    SUPERENGINE_PROJECT_ROOT="${CMAKE_CURRENT_SOURCE_DIR}"
+)
 target_link_libraries(SuperEngine PRIVATE
     SDL3::SDL3
     glad::glad

@@ -1,0 +1,6 @@
+asset_type=model
+guid=e9a6a4f6-2f80-419d-a36a-b200662f3d92
+importer=Assimp
+meta_version=1
+option.assimp_preset=TargetRealtime_MaxQuality
+option.triangulate=true

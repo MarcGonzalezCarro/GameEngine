@@ -3,6 +3,7 @@
 // ============================================================
 
 #include "ResourceManager.h"
+#include "ModelImporter.h"
 #include "Log.h"
 #include "Engine.h"
 #include "Scene/Scene.h"
@@ -25,6 +26,10 @@
 #include "MeshSerializer.h"
 #include <cstring>
 #include <limits>
+
+#ifndef SUPERENGINE_PROJECT_ROOT
+#define SUPERENGINE_PROJECT_ROOT "."
+#endif
 
 namespace
 {
@@ -415,19 +420,128 @@ bool ResourceManager::Awake()
 // ============================================================
 
 // Called before the first frame
+
 bool ResourceManager::Start()
 {
     LOG("ResourceManager::Start");
 
-    if (!assetDatabase.Refresh("Assets"))
+    namespace fs = std::filesystem;
+
+    // --------------------------------------------------------
+    // RESOLVER RUTAS
+    // --------------------------------------------------------
+
+    projectRoot = fs::path(SUPERENGINE_PROJECT_ROOT)
+        .lexically_normal();
+
+    assetsRoot = projectRoot / "Assets";
+
+    // Library está dentro del directorio de trabajo.
+    // En nuestra configuración corresponde a build/Library.
+    libraryRoot = fs::current_path() / "Library";
+
+    LOG("Project root: %s", projectRoot.string().c_str());
+    LOG("Assets root: %s", assetsRoot.string().c_str());
+    LOG("Library root: %s", libraryRoot.string().c_str());
+
+    // --------------------------------------------------------
+    // COMPROBAR ASSETS
+    // --------------------------------------------------------
+
+    if (!fs::exists(assetsRoot) ||
+        !fs::is_directory(assetsRoot))
     {
-        LOG("WARNING: AssetDatabase could not scan Assets");
+        LOG("ERROR: Assets directory not found: %s",
+            assetsRoot.string().c_str());
+
+        return false;
     }
-    else
+
+    // --------------------------------------------------------
+    // CREAR LIBRARY SI NO EXISTE
+    // --------------------------------------------------------
+
+    std::error_code error;
+
+    fs::create_directories(libraryRoot, error);
+
+    if (error)
     {
-        LOG("AssetDatabase initialized: %d assets registered",
-            static_cast<int>(assetDatabase.GetAssetCount()));
+        LOG("ERROR: Could not create Library directory: %s",
+            error.message().c_str());
+
+        return false;
     }
+
+    // --------------------------------------------------------
+    // INICIALIZAR ASSET DATABASE
+    // --------------------------------------------------------
+
+    if (!assetDatabase.Refresh(assetsRoot.string()))
+    {
+        LOG("ERROR: AssetDatabase could not scan Assets");
+        return false;
+    }
+
+    LOG("AssetDatabase initialized: %d assets registered",
+        static_cast<int>(assetDatabase.GetAssetCount()));
+
+    // --------------------------------------------------------
+    // REGENERAR BINARIOS DE MODELOS QUE FALTEN
+    // --------------------------------------------------------
+
+    const std::vector<AssetInfo>& assets =
+        assetDatabase.GetAssets();
+
+    for (const AssetInfo& asset : assets)
+    {
+        LOG(
+            "[AssetDatabase] Path: %s | Type: %s | GUID: %s",
+            asset.path.c_str(),
+            asset.assetType.c_str(),
+            asset.guid.c_str()
+        );
+
+        if (asset.assetType != "model")
+            continue;
+
+        const std::string folderName = asset.guid.substr(0, 2);
+
+        const fs::path binaryPath =
+            libraryRoot / "Meshes" / folderName /
+            (asset.guid + ".meshbin");
+
+        error.clear();
+
+        if (fs::is_regular_file(binaryPath, error))
+        {
+            LOG("Model binary already exists: %s",
+                binaryPath.string().c_str());
+            continue;
+        }
+
+        LOG("Model binary missing. Regenerating: %s",
+            asset.path.c_str());
+
+        std::vector<Mesh> importedMeshes;
+        std::string outputBinaryPath;
+
+        if (!ModelImporter::ImportModel(
+            asset.path,
+            asset.guid,
+            importedMeshes,
+            outputBinaryPath))
+        {
+            LOG("ERROR: Could not regenerate model: %s",
+                asset.path.c_str());
+            return false;
+        }
+
+        LOG("Model binary generated successfully: %s",
+            outputBinaryPath.c_str());
+    }
+
+    LOG("ResourceManager initialized successfully");
 
     return true;
 }

@@ -1,7 +1,7 @@
 
 #pragma once
 
-#include "ResourceManager.h"
+#include "Mesh.h"
 
 #include <string>
 #include <vector>
