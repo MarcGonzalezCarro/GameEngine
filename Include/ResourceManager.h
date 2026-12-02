@@ -14,6 +14,8 @@
 #include <glm/glm.hpp>
 #include <string>
 #include <utility>
+#include <unordered_map>
+#include <cstddef>
 
 struct Texture
 {
@@ -104,6 +106,30 @@ public:
     {
         return assetDatabase;
     }
+
+    // ========================================================
+    // MESH REFERENCES
+    // ========================================================
+
+    bool LoadMeshFromLibrary(
+        const std::string& meshGUID,
+        std::size_t subMeshIndex,
+        std::size_t& outputMeshIndex
+    );
+
+    bool RegisterMesh(
+        const std::string& meshGUID,
+        std::size_t subMeshIndex,
+        std::size_t meshIndex
+    );
+
+    bool RegisterPrimitive(
+        Mesh&& mesh,
+        const std::string& primitiveName,
+        std::string& outputGUID,
+        std::size_t& outputMeshIndex
+    );
+
 private:
 
     // --------------------------------------------------------
@@ -111,6 +137,7 @@ private:
     // --------------------------------------------------------
 
     std::vector<Mesh> meshes;
+    std::unordered_map<std::string, std::vector<std::size_t>> meshRegistry;
 
     AssetDatabase assetDatabase;
 

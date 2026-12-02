@@ -44,6 +44,9 @@ namespace
             return "texture";
         }
 
+        if (ext == ".primitive")
+            return "primitive";
+
         return "other";
     }
 
@@ -58,6 +61,9 @@ namespace
 
         if (assetType == "texture")
             return "DevIL";
+
+        if (assetType == "primitive")
+            return "Primitive";
 
         return "None";
     }

@@ -457,30 +457,77 @@ MeshGPU Render::UploadMesh(const Mesh& mesh)
     }
     else
     {
-        LOG(
-            "Loading original texture: %s",
-            mesh.diffuseTexture.c_str());
+        // 1. Comprobar si la textura ya está cargada
+        auto it = textureCache.find(mesh.diffuseTexture);
 
-        Texture texture;
-
-        if (Engine::GetInstance().resourceManager->LoadTextureFromLibrary(
-            mesh.diffuseTexture,
-            texture))
+        if (it != textureCache.end())
         {
-            gpuMesh.textureID = UploadTexture(texture);
-            gpuMesh.textureWidth = texture.width;
-            gpuMesh.textureHeight = texture.height;
+            // Reutilizar textura existente
+            gpuMesh.textureID = it->second.textureID;
+            gpuMesh.textureWidth = it->second.width;
+            gpuMesh.textureHeight = it->second.height;
 
             LOG(
-                "Original texture uploaded: %s, ID=%u",
+                "Reusing cached texture: GUID=%s, ID=%u",
                 mesh.diffuseTexture.c_str(),
-                gpuMesh.textureID);
+                gpuMesh.textureID
+            );
         }
         else
         {
+            // 2. La textura todavía no está cargada: leerla de Library
             LOG(
-                "Failed to load original texture: %s",
-                mesh.diffuseTexture.c_str());
+                "Loading texture from Library: %s",
+                mesh.diffuseTexture.c_str()
+            );
+
+            Texture texture;
+
+            if (Engine::GetInstance().resourceManager->LoadTextureFromLibrary(
+                mesh.diffuseTexture,
+                texture))
+            {
+                // 3. Subirla a la GPU
+                GLuint textureID = UploadTexture(texture);
+
+                if (textureID != 0)
+                {
+                    gpuMesh.textureID = textureID;
+                    gpuMesh.textureWidth = texture.width;
+                    gpuMesh.textureHeight = texture.height;
+
+                    // 4. Guardar en caché
+                    CachedTexture cachedTexture;
+                    cachedTexture.textureID = textureID;
+                    cachedTexture.width = texture.width;
+                    cachedTexture.height = texture.height;
+
+                    textureCache.emplace(
+                        mesh.diffuseTexture,
+                        cachedTexture
+                    );
+
+                    LOG(
+                        "Texture uploaded and cached: GUID=%s, ID=%u",
+                        mesh.diffuseTexture.c_str(),
+                        textureID
+                    );
+                }
+                else
+                {
+                    LOG(
+                        "ERROR: OpenGL could not create texture: %s",
+                        mesh.diffuseTexture.c_str()
+                    );
+                }
+            }
+            else
+            {
+                LOG(
+                    "Failed to load texture from Library: %s",
+                    mesh.diffuseTexture.c_str()
+                );
+            }
         }
     }
 
@@ -740,16 +787,6 @@ void Render::DeleteMesh(MeshGPU& mesh)
         );
 
         mesh.VAO = 0;
-    }
-
-    if (mesh.textureID != 0)
-    {
-        glDeleteTextures(
-            1,
-            &mesh.textureID
-        );
-
-        mesh.textureID = 0;
     }
 
     mesh.num_indices = 0;
@@ -1352,6 +1389,20 @@ bool Render::CleanUp()
     }
 
     modelMeshes.clear();
+
+    // Liberar texturas originales compartidas desde Library
+    for (auto& pair : textureCache)
+    {
+        if (pair.second.textureID != 0)
+        {
+            glDeleteTextures(
+                1,
+                &pair.second.textureID
+            );
+        }
+    }
+
+    textureCache.clear();
 
     UnbindSceneFramebuffer();
 

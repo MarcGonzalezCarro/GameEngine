@@ -108,3 +108,52 @@ void Component::Tick(bool ownerActive)
         Update();
     }
 }
+
+nlohmann::json Component::Serialize() const
+{
+    std::string typeName;
+
+    switch (type)
+    {
+    case ComponentType::Transform:
+        typeName = "Transform";
+        break;
+
+    case ComponentType::MeshRenderer:
+        typeName = "MeshRenderer";
+        break;
+
+    case ComponentType::Texture:
+        typeName = "Texture";
+        break;
+
+    case ComponentType::Camera:
+        typeName = "Camera";
+        break;
+
+    default:
+        typeName = "Unknown";
+        break;
+    }
+
+    return {
+        { "Type", typeName },
+        { "Active", active }
+    };
+}
+
+bool Component::Deserialize(const nlohmann::json& data)
+{
+    if (!data.is_object())
+        return false;
+
+    if (data.contains("Active"))
+    {
+        if (!data["Active"].is_boolean())
+            return false;
+
+        active = data["Active"].get<bool>();
+    }
+
+    return true;
+}

@@ -6,6 +6,7 @@
 #include <glm/gtc/quaternion.hpp>
 #include <glm/gtx/quaternion.hpp>
 #include <glm/gtx/matrix_decompose.hpp>
+#include <cmath>
 
 Transform::Transform(GameObject* owner)
     : Component(owner, ComponentType::Transform)
@@ -87,4 +88,111 @@ void Transform::SetLocalMatrix(const glm::mat4& matrix)
 
     // Convertir el quaternion a Euler en grados.
     rotation = glm::degrees(glm::eulerAngles(quaternion));
+}
+
+
+nlohmann::json Transform::Serialize() const
+{
+    nlohmann::json data = Component::Serialize();
+
+    data["Position"] = {
+        position.x,
+        position.y,
+        position.z
+    };
+
+    data["Rotation"] = {
+        rotation.x,
+        rotation.y,
+        rotation.z
+    };
+
+    data["Scale"] = {
+        scale.x,
+        scale.y,
+        scale.z
+    };
+
+    return data;
+}
+
+bool Transform::Deserialize(const nlohmann::json& data)
+{
+    if (!data.is_object())
+        return false;
+
+    // Comprobar que existen los tres campos.
+    if (!data.contains("Position") ||
+        !data.contains("Rotation") ||
+        !data.contains("Scale"))
+    {
+        return false;
+    }
+
+    const auto& jsonPosition = data["Position"];
+    const auto& jsonRotation = data["Rotation"];
+    const auto& jsonScale = data["Scale"];
+
+    // Comprobar que son arrays de tres elementos.
+    if (!jsonPosition.is_array() || jsonPosition.size() != 3 ||
+        !jsonRotation.is_array() || jsonRotation.size() != 3 ||
+        !jsonScale.is_array() || jsonScale.size() != 3)
+    {
+        return false;
+    }
+
+    // Comprobar que todos los elementos son numéricos.
+    for (int i = 0; i < 3; ++i)
+    {
+        if (!jsonPosition[i].is_number() ||
+            !jsonRotation[i].is_number() ||
+            !jsonScale[i].is_number())
+        {
+            return false;
+        }
+    }
+
+    // Leer los valores.
+    glm::vec3 newPosition(
+        jsonPosition[0].get<float>(),
+        jsonPosition[1].get<float>(),
+        jsonPosition[2].get<float>()
+    );
+
+    glm::vec3 newRotation(
+        jsonRotation[0].get<float>(),
+        jsonRotation[1].get<float>(),
+        jsonRotation[2].get<float>()
+    );
+
+    glm::vec3 newScale(
+        jsonScale[0].get<float>(),
+        jsonScale[1].get<float>(),
+        jsonScale[2].get<float>()
+    );
+
+    if (!std::isfinite(newPosition.x) ||
+        !std::isfinite(newPosition.y) ||
+        !std::isfinite(newPosition.z) ||
+
+        !std::isfinite(newRotation.x) ||
+        !std::isfinite(newRotation.y) ||
+        !std::isfinite(newRotation.z) ||
+
+        !std::isfinite(newScale.x) ||
+        !std::isfinite(newScale.y) ||
+        !std::isfinite(newScale.z))
+    {
+        return false;
+    }
+
+    // Recuperar también el estado Active del componente.
+    if (!Component::Deserialize(data))
+        return false;
+
+    position = newPosition;
+    rotation = newRotation;
+    scale = newScale;
+
+    return true;
 }

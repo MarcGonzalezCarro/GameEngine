@@ -65,7 +65,12 @@ public:
     void SetActive(bool active);
     bool IsActive() const;
 
+    const std::string& GetUID() const;
+    bool SetUID(const std::string& newUID);
+
 private:
+
+    friend class Scene;
 
     std::string name;
 
@@ -76,4 +81,9 @@ private:
     std::vector<std::unique_ptr<Component>> components;
 
     std::vector<std::unique_ptr<GameObject>> children;
+
+    static std::string GenerateUID();
+    static bool IsValidUID(const std::string& uid);
+
+    std::string uid;
 };

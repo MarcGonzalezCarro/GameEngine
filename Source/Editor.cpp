@@ -1887,66 +1887,77 @@ GameObject* Editor::GetSelectedObject() const
     return selectedObject;
 }
 
+
 void Editor::CreatePrimitive(const std::string& primitiveName)
 {
     auto& engine = Engine::GetInstance();
 
-    if (!engine.scene || !engine.render)
+    if (!engine.scene || !engine.render || !engine.resourceManager)
     {
-        LOG("Cannot create primitive: Scene or Render is null");
+        LOG("ERROR: Cannot create primitive. Engine modules unavailable.");
         return;
     }
 
-    // ========================================================
-    // GENERAR GEOMETRÍA CPU
-    // ========================================================
+    // --------------------------------------------------------
+    // GENERAR MESH
+    // --------------------------------------------------------
 
     Mesh mesh;
 
     if (primitiveName == "Cube")
-    {
         mesh = CreateCubeMesh();
-    }
     else if (primitiveName == "Sphere")
-    {
         mesh = CreateSphereMesh();
-    }
     else if (primitiveName == "Plane")
-    {
         mesh = CreatePlaneMesh();
-    }
     else if (primitiveName == "Cylinder")
-    {
         mesh = CreateCylinderMesh();
-    }
     else
     {
-        LOG("Unknown primitive: %s", primitiveName.c_str());
+        LOG("ERROR: Unknown primitive: %s", primitiveName.c_str());
         return;
     }
 
-    // ========================================================
-    // SUBIR MALLA A GPU
-    // ========================================================
+    // --------------------------------------------------------
+    // REGISTRAR MESH EN RESOURCE MANAGER
+    // --------------------------------------------------------
 
-    const std::size_t meshIndex =
-        engine.render->modelMeshes.size();
+    std::string meshGUID;
+    std::size_t meshIndex = 0;
 
-    MeshGPU gpuMesh =
-        engine.render->UploadMesh(mesh);
+    if (!engine.resourceManager->RegisterPrimitive(
+        std::move(mesh),
+        primitiveName,
+        meshGUID,
+        meshIndex))
+    {
+        LOG("ERROR: Could not register primitive: %s",
+            primitiveName.c_str());
+        return;
+    }
+
+    // --------------------------------------------------------
+    // SUBIR MESH A GPU
+    // --------------------------------------------------------
+
+    const auto& meshes = engine.resourceManager->GetMeshes();
+
+    if (meshIndex >= meshes.size())
+    {
+        LOG("ERROR: Invalid primitive mesh index");
+        return;
+    }
+
+    MeshGPU gpuMesh = engine.render->UploadMesh(meshes[meshIndex]);
 
     engine.render->modelMeshes.push_back(gpuMesh);
 
-    // ========================================================
-    // CREAR GAME OBJECT
-    // ========================================================
+    // --------------------------------------------------------
+    // CREAR GAMEOBJECT
+    // --------------------------------------------------------
 
     GameObject& object =
         engine.scene->CreateGameObject(primitiveName);
-
-    // ========================================================
-    // AÑADIR MESH RENDERER
-    // ========================================================
 
     Component& component =
         object.CreateComponent(ComponentType::MeshRenderer);
@@ -1954,28 +1965,25 @@ void Editor::CreatePrimitive(const std::string& primitiveName)
     auto* meshRenderer =
         static_cast<MeshRenderer*>(&component);
 
+    meshRenderer->SetModelReference(meshGUID, 0);
     meshRenderer->SetMeshIndex(meshIndex);
 
-    // ========================================================
+    // --------------------------------------------------------
     // SELECCIONAR OBJETO
-    // ========================================================
+    // --------------------------------------------------------
 
     selectedObject = &object;
 
-    // ========================================================
-    // LOG
-    // ========================================================
-
     LOG(
-        "Primitive created: %s | Mesh index: %zu",
+        "Primitive created: %s | GUID: %s | Mesh index: %zu",
         primitiveName.c_str(),
+        meshGUID.c_str(),
         meshIndex
     );
 
-    AddConsoleLog(
-        "Created primitive: " + primitiveName
-    );
+    AddConsoleLog("Created primitive: " + primitiveName);
 }
+
 
 void Camera::ProcessMouseMovement(
     float xoffset,

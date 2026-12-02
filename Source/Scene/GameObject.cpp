@@ -5,17 +5,20 @@
 #include "Components/MeshRenderer.h"
 #include "Components/TextureComponent.h"
 
+#include <array>
+#include <cstdint>
+#include <cctype>
+#include <iomanip>
+#include <random>
+#include <sstream>
+
 // ============================================================
 // CONSTRUCTOR
 // ============================================================
 
-GameObject::GameObject(
-    const std::string& name,
-    GameObject* parent
-)
-    : name(name), parent(parent)
+GameObject::GameObject(const std::string& name, GameObject* parent)
+    : name(name), uid(GenerateUID()), parent(parent)
 {
-    
     CreateComponent(ComponentType::Transform);
     CreateComponent(ComponentType::Texture);
 }
@@ -369,4 +372,81 @@ bool GameObject::IsDescendantOf(GameObject* object) const
     }
 
     return false;
+}
+
+std::string GameObject::GenerateUID()
+{
+
+    static std::mt19937_64 generator([]()
+        {
+            std::random_device rd;
+            std::seed_seq seed{
+                rd(), rd(), rd(), rd(),
+                rd(), rd(), rd(), rd()
+            };
+
+            return std::mt19937_64(seed);
+        }());
+
+    std::uniform_int_distribution<unsigned int> distribution(0, 255);
+
+    std::array<uint8_t, 16> bytes{};
+
+    for (uint8_t& byte : bytes)
+        byte = static_cast<uint8_t>(distribution(generator));
+
+    // UUID versión 4.
+    bytes[6] = (bytes[6] & 0x0F) | 0x40;
+
+    // Variante RFC 4122.
+    bytes[8] = (bytes[8] & 0x3F) | 0x80;
+
+    std::ostringstream result;
+
+    result << std::hex << std::setfill('0');
+
+    for (size_t i = 0; i < bytes.size(); ++i)
+    {
+        if (i == 4 || i == 6 || i == 8 || i == 10)
+            result << '-';
+
+        result << std::setw(2) << static_cast<unsigned int>(bytes[i]);
+    }
+
+    return result.str();
+}
+
+bool GameObject::IsValidUID(const std::string& uid)
+{
+    if (uid.size() != 36)
+        return false;
+
+    for (size_t i = 0; i < uid.size(); ++i)
+    {
+        if (i == 8 || i == 13 || i == 18 || i == 23)
+        {
+            if (uid[i] != '-')
+                return false;
+        }
+        else if (!std::isxdigit(static_cast<unsigned char>(uid[i])))
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+const std::string& GameObject::GetUID() const
+{
+    return uid;
+}
+
+bool GameObject::SetUID(const std::string& newUID)
+{
+    if (!IsValidUID(newUID))
+        return false;
+
+    uid = newUID;
+    return true;
 }

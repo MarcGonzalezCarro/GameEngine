@@ -603,6 +603,70 @@ bool ResourceManager::Start()
             outputBinaryPath.c_str());
     }
 
+    // ------------------------------------------------------------
+// REGENERATE MISSING PRIMITIVE BINARIES
+// ------------------------------------------------------------
+
+    for (const AssetInfo& asset : assets)
+    {
+        if (asset.assetType != "primitive")
+            continue;
+
+        const std::string folderName = asset.guid.substr(0, 2);
+
+        const fs::path binaryPath =
+            libraryRoot / "Meshes" / folderName /
+            (asset.guid + ".meshbin");
+
+        error.clear();
+
+        // Si ya existe, no necesitamos regenerarla.
+        if (fs::is_regular_file(binaryPath, error))
+        {
+            LOG("Primitive binary already exists: %s",
+                binaryPath.string().c_str());
+
+            continue;
+        }
+
+        LOG("Primitive binary missing. Regenerating: %s",
+            asset.path.c_str());
+
+        // Crear el directorio de destino.
+        error.clear();
+
+        fs::create_directories(binaryPath.parent_path(), error);
+
+        if (error)
+        {
+            LOG("ERROR: Could not create primitive directory: %s",
+                error.message().c_str());
+
+            return false;
+        }
+
+        // Copiar el archivo .primitive al formato de Library.
+        error.clear();
+
+        fs::copy_file(
+            asset.path,
+            binaryPath,
+            fs::copy_options::overwrite_existing,
+            error
+        );
+
+        if (error)
+        {
+            LOG("ERROR: Could not regenerate primitive: %s",
+                error.message().c_str());
+
+            return false;
+        }
+
+        LOG("Primitive binary generated successfully: %s",
+            binaryPath.string().c_str());
+    }
+
     LOG("ResourceManager initialized successfully");
 
     return true;
@@ -1074,6 +1138,7 @@ bool ResourceManager::LoadModel(const char* file_path)
         auto* meshRenderer =
             static_cast<MeshRenderer*>(&component);
 
+        meshRenderer->SetModelReference(modelGUID, i);
         meshRenderer->SetMeshIndex(meshIndex);
     }
 
@@ -1479,6 +1544,15 @@ bool ResourceManager::LoadModelFromLibrary(
         meshes.push_back(std::move(mesh));
     }
 
+    for (size_t i = 0; i < loadedMeshes.size(); ++i)
+    {
+        RegisterMesh(
+            modelGUID,
+            i,
+            firstMeshIndex + i
+        );
+    }
+
     // --------------------------------------------------------
     // CREAR GAMEOBJECT DEL MODELO
     // --------------------------------------------------------
@@ -1507,6 +1581,7 @@ bool ResourceManager::LoadModelFromLibrary(
         auto* meshRenderer =
             static_cast<MeshRenderer*>(&component);
 
+        meshRenderer->SetModelReference(modelGUID, i);
         meshRenderer->SetMeshIndex(meshIndex);
     }
 
@@ -1660,6 +1735,7 @@ const std::vector<Mesh>& ResourceManager::GetMeshes() const
 void ResourceManager::ClearMeshes()
 {
     meshes.clear();
+    meshRegistry.clear();
 }
 
 
@@ -1784,3 +1860,288 @@ bool ResourceManager::ResolveTexturePath(
     return false;
 }
 
+bool ResourceManager::RegisterMesh(
+    const std::string& meshGUID,
+    std::size_t subMeshIndex,
+    std::size_t meshIndex)
+{
+    if (!IsValidGUID(meshGUID))
+        return false;
+
+    if (meshIndex >= meshes.size())
+        return false;
+
+    std::vector<std::size_t>& registeredMeshes =
+        meshRegistry[meshGUID];
+
+    if (registeredMeshes.size() <= subMeshIndex)
+    {
+        registeredMeshes.resize(subMeshIndex + 1);
+    }
+
+    registeredMeshes[subMeshIndex] = meshIndex;
+
+    return true;
+}
+
+bool ResourceManager::LoadMeshFromLibrary(
+    const std::string& meshGUID,
+    std::size_t subMeshIndex,
+    std::size_t& outputMeshIndex)
+{
+    auto it = meshRegistry.find(meshGUID);
+
+    if (it != meshRegistry.end() &&
+        subMeshIndex < it->second.size() &&
+        it->second[subMeshIndex] < meshes.size())
+    {
+        outputMeshIndex = it->second[subMeshIndex];
+        return true;
+    }
+
+    LOG(
+        "Mesh not registered. GUID: %s | Submesh: %zu",
+        meshGUID.c_str(),
+        subMeshIndex
+    );
+
+    return false;
+}
+
+
+bool ResourceManager::RegisterPrimitive(
+    Mesh&& mesh,
+    const std::string& primitiveName,
+    std::string& outputGUID,
+    std::size_t& outputMeshIndex)
+{
+    namespace fs = std::filesystem;
+
+    outputGUID.clear();
+    outputMeshIndex = (std::numeric_limits<std::size_t>::max)();
+
+    if (primitiveName.empty())
+    {
+        LOG("ERROR: Primitive name cannot be empty");
+        return false;
+    }
+
+    // --------------------------------------------------------
+    // PREPARAR DIRECTORIO DE PRIMITIVAS
+    // --------------------------------------------------------
+
+    const fs::path primitivesDirectory =
+        assetsRoot / "Generated" / "Primitives";
+
+    std::error_code error;
+
+    fs::create_directories(primitivesDirectory, error);
+
+    if (error)
+    {
+        LOG("ERROR: Could not create primitives directory: %s",
+            error.message().c_str());
+        return false;
+    }
+
+    // --------------------------------------------------------
+    // CREAR ARCHIVO FUENTE
+    // --------------------------------------------------------
+
+    // El GUID se recuperará posteriormente desde su .meta.
+    // Utilizamos un nombre temporal para crear primero el meta.
+
+    const std::string primitiveGUID = GenerateGUID();
+
+    const fs::path temporaryPath =
+        primitivesDirectory / (primitiveGUID + ".primitive");
+
+    {
+        std::ofstream sourceFile(
+            temporaryPath,
+            std::ios::binary | std::ios::out
+        );
+
+        if (!sourceFile.is_open())
+        {
+            LOG("ERROR: Could not create primitive source file");
+            return false;
+        }
+    }
+
+    // --------------------------------------------------------
+    // CREAR META
+    // --------------------------------------------------------
+
+    // Crear el meta con el mismo GUID que el nombre del archivo.
+    fs::path metaPath = temporaryPath;
+    metaPath += ".meta";
+
+    {
+        std::ofstream metaFile(metaPath);
+
+        if (!metaFile.is_open())
+        {
+            LOG("ERROR: Could not create primitive meta file");
+            fs::remove(temporaryPath, error);
+            return false;
+        }
+
+        metaFile << "guid=" << primitiveGUID << "\n";
+    }
+
+    const std::map<std::string, std::string> importOptions;
+
+    if (!EnsureMetaFile(
+        temporaryPath.string(),
+        "primitive",
+        "Primitive",
+        importOptions))
+    {
+        LOG("ERROR: Could not create primitive meta");
+
+        fs::remove(temporaryPath, error);
+        return false;
+    }
+
+    // --------------------------------------------------------
+    // REGISTRAR EN ASSET DATABASE
+    // --------------------------------------------------------
+
+    if (!assetDatabase.Refresh(assetsRoot.string()))
+    {
+        LOG("ERROR: Could not refresh AssetDatabase");
+
+        fs::remove(temporaryPath, error);
+
+        fs::path metaPath = temporaryPath;
+        metaPath += ".meta";
+        fs::remove(metaPath, error);
+
+        return false;
+    }
+
+    const AssetInfo* asset =
+        assetDatabase.FindByPath(temporaryPath.string());
+
+    if (asset == nullptr || asset->assetType != "primitive")
+    {
+        LOG("ERROR: Primitive was not registered correctly");
+
+        fs::remove(temporaryPath, error);
+
+        fs::path metaPath = temporaryPath;
+        metaPath += ".meta";
+        fs::remove(metaPath, error);
+
+        return false;
+    }
+
+    // --------------------------------------------------------
+    // PREPARAR MESH
+    // --------------------------------------------------------
+
+    mesh.name = primitiveName;
+
+    const std::size_t meshIndex = meshes.size();
+
+    meshes.push_back(std::move(mesh));
+
+    // --------------------------------------------------------
+    // SERIALIZAR EN LIBRARY
+    // --------------------------------------------------------
+
+    std::string binaryPath;
+
+    if (!MeshSerializer::SaveModel(
+        meshes,
+        meshIndex,
+        primitiveGUID,
+        binaryPath))
+    {
+        LOG("ERROR: Could not serialize primitive: %s",
+            primitiveName.c_str());
+
+        meshes.pop_back();
+
+        fs::path metaPath = temporaryPath;
+        metaPath += ".meta";
+
+        fs::remove(temporaryPath, error);
+        fs::remove(metaPath, error);
+
+        assetDatabase.Refresh(assetsRoot.string());
+
+        return false;
+    }
+
+    LOG("Current working directory: %s",
+        std::filesystem::current_path().string().c_str());
+
+    LOG("Primitive binary output path: %s",
+        binaryPath.c_str());
+
+    // --------------------------------------------------------
+    // COPIAR BINARIO A ASSETS
+    // --------------------------------------------------------
+
+    fs::copy_file(
+        binaryPath,
+        temporaryPath,
+        fs::copy_options::overwrite_existing,
+        error
+    );
+
+    if (error)
+    {
+        LOG("ERROR: Could not copy primitive source file: %s",
+            error.message().c_str());
+
+        meshes.pop_back();
+
+        fs::remove(temporaryPath, error);
+
+        fs::path metaPath = temporaryPath;
+        metaPath += ".meta";
+        fs::remove(metaPath, error);
+
+        assetDatabase.Refresh(assetsRoot.string());
+
+        return false;
+    }
+
+    LOG("Primitive source copied to: %s",
+        temporaryPath.string().c_str());
+    // --------------------------------------------------------
+    // REGISTRAR REFERENCIA DE MALLA
+    // --------------------------------------------------------
+
+    if (!RegisterMesh(primitiveGUID, 0, meshIndex))
+    {
+        LOG("ERROR: Could not register primitive mesh");
+
+        meshes.pop_back();
+
+        fs::remove(temporaryPath, error);
+
+        fs::path metaPath = temporaryPath;
+        metaPath += ".meta";
+        fs::remove(metaPath, error);
+
+        assetDatabase.Refresh(assetsRoot.string());
+
+        return false;
+    }
+
+    outputGUID = primitiveGUID;
+    outputMeshIndex = meshIndex;
+
+    LOG(
+        "Primitive registered: %s | GUID: %s | Mesh index: %zu",
+        primitiveName.c_str(),
+        primitiveGUID.c_str(),
+        meshIndex
+    );
+
+    return true;
+}

@@ -1,5 +1,6 @@
 
 #pragma once
+#include <nlohmann/json.hpp>
 
 class GameObject;
 
@@ -44,6 +45,9 @@ public:
 
     // Actualización controlada
     void Tick(bool ownerActive);
+
+    virtual nlohmann::json Serialize() const;
+    virtual bool Deserialize(const nlohmann::json& data);
 
 protected:
 

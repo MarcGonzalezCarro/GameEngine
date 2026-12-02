@@ -178,6 +178,15 @@ private:
         int height = 0;
     };
 
+    struct CachedTexture
+    {
+        GLuint textureID = 0;
+        int width = 0;
+        int height = 0;
+    };
+
+    std::unordered_map<std::string, CachedTexture> textureCache;
+
     std::unordered_map<std::string, TextureOverride> textureOverrides;
 
     const Camera* sceneCamera = nullptr;

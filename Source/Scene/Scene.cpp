@@ -2,7 +2,8 @@
 #include "Scene/Scene.h"
 #include "Log.h"
 #include "Components/Transform.h"
-
+#include <algorithm>
+#include <functional>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_inverse.hpp>
 // ============================================================
@@ -51,12 +52,21 @@ GameObject& Scene::CreateGameObject(
     const std::string& name,
     GameObject* parent)
 {
-    if (parent != nullptr)
+    if (rootObjects.empty())
     {
-        return parent->CreateChild(name);
+        rootObjects.push_back(
+            std::make_unique<GameObject>("Scene")
+        );
     }
 
-    return rootObjects.front()->CreateChild(name);
+    if (parent == nullptr)
+        parent = rootObjects.front().get();
+
+    GameObject& object = parent->CreateChild(name);
+
+    EnsureUniqueUIDs(&object);
+
+    return object;
 }
 
 // ============================================================
@@ -96,6 +106,138 @@ Scene::GetRootObjects() const
     return rootObjects;
 }
 
+GameObject* Scene::FindGameObjectByUID(const std::string& uid) const
+{
+    if (uid.empty())
+        return nullptr;
+
+    std::function<GameObject* (GameObject*)> search =
+        [&](GameObject* object) -> GameObject*
+        {
+            if (object == nullptr)
+                return nullptr;
+
+            if (object->GetUID() == uid)
+                return object;
+
+            for (const auto& child : object->GetChildren())
+            {
+                GameObject* result = search(child.get());
+
+                if (result != nullptr)
+                    return result;
+            }
+
+            return nullptr;
+        };
+
+    for (const auto& root : rootObjects)
+    {
+        GameObject* result = search(root.get());
+
+        if (result != nullptr)
+            return result;
+    }
+
+    return nullptr;
+}
+
+bool Scene::IsUIDInUse(
+    const std::string& uid,
+    const GameObject* excludedObject) const
+{
+    if (uid.empty())
+        return false;
+
+    std::function<bool(const GameObject*)> search =
+        [&](const GameObject* object) -> bool
+        {
+            if (object == nullptr)
+                return false;
+
+            if (object != excludedObject && object->GetUID() == uid)
+                return true;
+
+            for (const auto& child : object->GetChildren())
+            {
+                if (search(child.get()))
+                    return true;
+            }
+
+            return false;
+        };
+
+    for (const auto& root : rootObjects)
+    {
+        if (search(root.get()))
+            return true;
+    }
+
+    return false;
+}
+
+void Scene::EnsureUniqueUIDs(GameObject* object)
+{
+    if (object == nullptr)
+        return;
+
+    if (IsUIDInUse(object->GetUID(), object))
+    {
+        std::string newUID;
+
+        do
+        {
+            newUID = GameObject::GenerateUID();
+        } while (IsUIDInUse(newUID));
+
+        object->SetUID(newUID);
+    }
+
+    for (const auto& child : object->GetChildren())
+    {
+        EnsureUniqueUIDs(child.get());
+    }
+}
+
+bool Scene::SetGameObjectUID(
+    GameObject* object,
+    const std::string& uid)
+{
+    if (object == nullptr || uid.empty())
+        return false;
+
+    // Comprobar que el objeto pertenece a esta escena.
+    bool belongsToScene = false;
+
+    std::function<void(GameObject*)> search =
+        [&](GameObject* current)
+        {
+            if (current == nullptr || belongsToScene)
+                return;
+
+            if (current == object)
+            {
+                belongsToScene = true;
+                return;
+            }
+
+            for (const auto& child : current->GetChildren())
+                search(child.get());
+        };
+
+    for (const auto& root : rootObjects)
+        search(root.get());
+
+    if (!belongsToScene)
+        return false;
+
+    // Rechazar UUID duplicados.
+    if (IsUIDInUse(uid, object))
+        return false;
+
+    return object->SetUID(uid);
+}
+
 bool Scene::DeleteGameObject(GameObject* object)
 {
     if (object == nullptr)
@@ -131,14 +273,19 @@ bool Scene::DeleteGameObject(GameObject* object)
 
 GameObject* Scene::DuplicateGameObject(GameObject* object)
 {
-    if (object == nullptr)
+    if (object == nullptr || rootObjects.empty())
         return nullptr;
 
-    // No duplicar la raíz Scene
+    // No duplicar la raíz Scene.
     if (object == rootObjects.front().get())
         return nullptr;
 
-    return object->Duplicate();
+    GameObject* duplicate = object->Duplicate();
+
+    if (duplicate != nullptr)
+        EnsureUniqueUIDs(duplicate);
+
+    return duplicate;
 }
 
 // ============================================================

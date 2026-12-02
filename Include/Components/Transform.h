@@ -1,3 +1,4 @@
+
 #pragma once
 
 #include "Scene/Component.h"
@@ -25,8 +26,12 @@ public:
 
     void SetLocalMatrix(const glm::mat4& matrix);
 
+    // SERIALIZATION
+    nlohmann::json Serialize() const override;
+    bool Deserialize(const nlohmann::json& data) override;
+
 private:
     glm::vec3 position{ 0.0f };
-    glm::vec3 rotation{ 0.0f }; 
+    glm::vec3 rotation{ 0.0f };
     glm::vec3 scale{ 1.0f };
 };

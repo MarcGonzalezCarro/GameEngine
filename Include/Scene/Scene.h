@@ -45,9 +45,24 @@ public:
         GameObject* object,
         GameObject* newParent
     );
+
+    // Búsqueda por UUID
+    GameObject* FindGameObjectByUID(const std::string& uid) const;
+
+    // Asignación segura de UUID (para futuras cargas de escenas)
+    bool SetGameObjectUID(GameObject* object, const std::string& uid);
+
 private:
 
     // Objetos raíz de la escena
     std::vector<std::unique_ptr<GameObject>> rootObjects;
+
+    bool IsUIDInUse(
+        const std::string& uid,
+        const GameObject* excludedObject = nullptr
+    ) const;
+
+    void EnsureUniqueUIDs(GameObject* object);
+
 
 };

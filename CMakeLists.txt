@@ -13,6 +13,7 @@ find_package(imgui CONFIG REQUIRED)
 find_package(glm CONFIG REQUIRED)
 find_package(DevIL REQUIRED)
 find_package(assimp CONFIG REQUIRED)
+find_package(nlohmann_json CONFIG REQUIRED)
 
 add_executable(SuperEngine
     Source/Main.cpp
@@ -73,6 +74,7 @@ target_link_libraries(SuperEngine PRIVATE
     DevIL::IL
     DevIL::ILU
     assimp::assimp
+    nlohmann_json::nlohmann_json
 )
 
 add_custom_command(TARGET SuperEngine POST_BUILD
