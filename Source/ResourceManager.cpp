@@ -23,6 +23,8 @@
 #include <random>
 #include <sstream>
 #include "MeshSerializer.h"
+#include <cstring>
+#include <limits>
 
 namespace
 {
@@ -258,6 +260,106 @@ namespace
 
         return output.good();
     }
+
+    // ============================================================
+// MESH BINARY READER
+// ============================================================
+
+    constexpr char MESH_MAGIC[8] =
+    {
+        'S', 'M', 'E', 'S', 'H', '0', '0', '1'
+    };
+
+    constexpr uint32_t MESH_FORMAT_VERSION = 1;
+
+    // ------------------------------------------------------------
+    // Leer bytes comprobando que no superamos el tamaño del archivo.
+    // ------------------------------------------------------------
+
+    bool ReadBytes(
+        std::ifstream& file,
+        void* data,
+        size_t size,
+        uint64_t& remaining)
+    {
+        if (size == 0)
+            return true;
+
+        if (size > remaining)
+            return false;
+
+        if (size > static_cast<size_t>(
+            (std::numeric_limits<std::streamsize>::max)()))
+        {
+            return false;
+        }
+
+        file.read(
+            static_cast<char*>(data),
+            static_cast<std::streamsize>(size)
+        );
+
+        if (!file.good())
+            return false;
+
+        remaining -= size;
+
+        return true;
+    }
+
+    // ------------------------------------------------------------
+    // Leer un valor.
+    // ------------------------------------------------------------
+
+    template<typename T>
+    bool ReadValue(
+        std::ifstream& file,
+        T& value,
+        uint64_t& remaining)
+    {
+        return ReadBytes(
+            file,
+            &value,
+            sizeof(T),
+            remaining
+        );
+    }
+
+    // ------------------------------------------------------------
+    // Leer un string.
+    // ------------------------------------------------------------
+
+    bool ReadString(
+        std::ifstream& file,
+        std::string& value,
+        uint64_t& remaining)
+    {
+        uint32_t length = 0;
+
+        if (!ReadValue(file, length, remaining))
+            return false;
+
+        // Evitar strings excesivamente grandes o corruptos.
+        constexpr uint32_t MAX_STRING_LENGTH = 1024 * 1024;
+
+        if (length > MAX_STRING_LENGTH)
+            return false;
+
+        if (length > remaining)
+            return false;
+
+        value.resize(length);
+
+        if (length == 0)
+            return true;
+
+        return ReadBytes(
+            file,
+            value.data(),
+            length,
+            remaining
+        );
+    }
 }
 
 
@@ -475,7 +577,14 @@ bool ResourceManager::LoadModel(const char* file_path)
         // actualizar la base de datos.
         if (assetInfo == nullptr)
         {
-            assetDatabase.Refresh("Assets");
+            LOG("Asset not found in database. Refreshing...");
+
+            if (!assetDatabase.Refresh("Assets"))
+            {
+                LOG("ERROR: Could not refresh AssetDatabase");
+                aiReleaseImport(scene);
+                return false;
+            }
 
             assetInfo = assetDatabase.FindByPath(modelPath);
         }
@@ -488,6 +597,9 @@ bool ResourceManager::LoadModel(const char* file_path)
         {
             LOG("ERROR: Model not registered in AssetDatabase: %s",
                 modelPath.c_str());
+
+            aiReleaseImport(scene);
+            return false;
         }
     }
 
@@ -835,6 +947,405 @@ bool ResourceManager::LoadModel(const char* file_path)
     return true;
 }
 
+// ============================================================
+// LOAD MODEL FROM LIBRARY
+// Carga un modelo desde nuestro formato binario.
+// No utiliza Assimp.
+// ============================================================
+
+bool ResourceManager::LoadModelFromLibrary(
+    const std::string& modelGUID,
+    const std::string& modelName)
+{
+    LOG("Loading model from Library: %s", modelGUID.c_str());
+
+    // --------------------------------------------------------
+    // VALIDAR GUID
+    // --------------------------------------------------------
+
+    if (!IsValidGUID(modelGUID))
+    {
+        LOG("ERROR: Invalid model GUID: %s", modelGUID.c_str());
+        return false;
+    }
+
+    // --------------------------------------------------------
+    // CONSTRUIR RUTA DEL BINARIO
+    // --------------------------------------------------------
+
+    const std::string folderName = modelGUID.substr(0, 2);
+
+    const std::filesystem::path binaryPath =
+        std::filesystem::path("Library") /
+        "Meshes" /
+        folderName /
+        (modelGUID + ".meshbin");
+
+    LOG("Binary path: %s", binaryPath.string().c_str());
+
+    // --------------------------------------------------------
+    // ABRIR ARCHIVO
+    // --------------------------------------------------------
+
+    std::ifstream file(
+        binaryPath,
+        std::ios::binary | std::ios::in
+    );
+
+    if (!file.is_open())
+    {
+        LOG("ERROR: Could not open mesh binary: %s",
+            binaryPath.string().c_str());
+
+        return false;
+    }
+
+    // --------------------------------------------------------
+    // OBTENER TAMAÑO DEL ARCHIVO
+    // --------------------------------------------------------
+
+    file.seekg(0, std::ios::end);
+
+    const std::streamoff fileSize = file.tellg();
+
+    if (fileSize < 0)
+    {
+        LOG("ERROR: Could not determine binary file size");
+        return false;
+    }
+
+    file.seekg(0, std::ios::beg);
+
+    uint64_t remaining = static_cast<uint64_t>(fileSize);
+
+    // --------------------------------------------------------
+    // LEER MAGIC NUMBER
+    // --------------------------------------------------------
+
+    char magic[8] = {};
+
+    if (!ReadBytes(file, magic, sizeof(magic), remaining))
+    {
+        LOG("ERROR: Could not read mesh binary header");
+        return false;
+    }
+
+    if (std::memcmp(magic, MESH_MAGIC, sizeof(MESH_MAGIC)) != 0)
+    {
+        LOG("ERROR: Invalid mesh binary format");
+        return false;
+    }
+
+    // --------------------------------------------------------
+    // LEER VERSION
+    // --------------------------------------------------------
+
+    uint32_t version = 0;
+
+    if (!ReadValue(file, version, remaining))
+    {
+        LOG("ERROR: Could not read mesh format version");
+        return false;
+    }
+
+    if (version != MESH_FORMAT_VERSION)
+    {
+        LOG("ERROR: Unsupported mesh format version: %u", version);
+        return false;
+    }
+
+    // --------------------------------------------------------
+    // LEER CANTIDAD DE MESHES
+    // --------------------------------------------------------
+
+    uint32_t meshCount = 0;
+
+    if (!ReadValue(file, meshCount, remaining))
+    {
+        LOG("ERROR: Could not read mesh count");
+        return false;
+    }
+
+    if (meshCount == 0)
+    {
+        LOG("ERROR: Binary contains no meshes");
+        return false;
+    }
+
+    // Cada mesh necesita al menos 32 bytes de cabecera,
+    // sin contar geometría ni strings.
+    if (meshCount > remaining / 32)
+    {
+        LOG("ERROR: Invalid mesh count in binary");
+        return false;
+    }
+
+    LOG("Binary contains %u meshes", meshCount);
+
+    // --------------------------------------------------------
+    // LEER MESHES
+    // --------------------------------------------------------
+
+    std::vector<Mesh> loadedMeshes;
+
+    loadedMeshes.reserve(meshCount);
+
+    for (uint32_t i = 0; i < meshCount; ++i)
+    {
+        Mesh mesh;
+
+        // ----------------------------------------------------
+        // NOMBRE
+        // ----------------------------------------------------
+
+        if (!ReadString(file, mesh.name, remaining))
+        {
+            LOG("ERROR: Could not read mesh name: %u", i);
+            return false;
+        }
+
+        // ----------------------------------------------------
+        // CANTIDADES
+        // ----------------------------------------------------
+
+        uint32_t vertexCount = 0;
+        uint32_t indexCount = 0;
+
+        if (!ReadValue(file, vertexCount, remaining) ||
+            !ReadValue(file, indexCount, remaining))
+        {
+            LOG("ERROR: Could not read mesh counts: %u", i);
+            return false;
+        }
+
+        if (vertexCount == 0 && indexCount > 0)
+        {
+            LOG("ERROR: Mesh has indices but no vertices: %u", i);
+            return false;
+        }
+
+        if (vertexCount >
+            (std::numeric_limits<size_t>::max)() /
+            (5 * sizeof(float)))
+        {
+            LOG("ERROR: Vertex count is too large");
+            return false;
+        }
+
+        if (indexCount >
+            (std::numeric_limits<size_t>::max)() /
+            sizeof(GLuint))
+        {
+            LOG("ERROR: Index count is too large");
+            return false;
+        }
+
+        mesh.num_vertices = vertexCount;
+        mesh.num_indices = indexCount;
+
+        // ----------------------------------------------------
+        // COLOR DIFUSO
+        // ----------------------------------------------------
+
+        float diffuseColor[4] = {};
+
+        if (!ReadBytes(
+            file,
+            diffuseColor,
+            sizeof(diffuseColor),
+            remaining))
+        {
+            LOG("ERROR: Could not read mesh material: %u", i);
+            return false;
+        }
+
+        mesh.diffuseColor = glm::vec4(
+            diffuseColor[0],
+            diffuseColor[1],
+            diffuseColor[2],
+            diffuseColor[3]
+        );
+
+        // ----------------------------------------------------
+        // TEXTURA
+        // ----------------------------------------------------
+
+        if (!ReadString(
+            file,
+            mesh.diffuseTexture,
+            remaining))
+        {
+            LOG("ERROR: Could not read mesh texture: %u", i);
+            return false;
+        }
+
+        // ----------------------------------------------------
+        // VÉRTICES
+        // XYZ + UV = 5 floats
+        // ----------------------------------------------------
+
+        const size_t vertexDataSize =
+            static_cast<size_t>(vertexCount) *
+            5 *
+            sizeof(float);
+
+        if (vertexDataSize > remaining)
+        {
+            LOG("ERROR: Invalid vertex data size: %u", i);
+            return false;
+        }
+
+        if (vertexCount > 0)
+        {
+            mesh.vertices = new float[
+                static_cast<size_t>(vertexCount) * 5
+            ];
+
+            if (!ReadBytes(
+                file,
+                mesh.vertices,
+                vertexDataSize,
+                remaining))
+            {
+                LOG("ERROR: Could not read vertices: %u", i);
+                return false;
+            }
+        }
+
+        // ----------------------------------------------------
+        // ÍNDICES
+        // ----------------------------------------------------
+
+        const size_t indexDataSize =
+            static_cast<size_t>(indexCount) *
+            sizeof(GLuint);
+
+        if (indexDataSize > remaining)
+        {
+            LOG("ERROR: Invalid index data size: %u", i);
+            return false;
+        }
+
+        if (indexCount > 0)
+        {
+            mesh.indices = new GLuint[indexCount];
+
+            if (!ReadBytes(
+                file,
+                mesh.indices,
+                indexDataSize,
+                remaining))
+            {
+                LOG("ERROR: Could not read indices: %u", i);
+                return false;
+            }
+
+            // Comprobar que los índices apuntan a vértices válidos.
+            for (uint32_t j = 0; j < indexCount; ++j)
+            {
+                if (mesh.indices[j] >= vertexCount)
+                {
+                    LOG(
+                        "ERROR: Invalid index in mesh %u at position %u",
+                        i,
+                        j
+                    );
+
+                    return false;
+                }
+            }
+        }
+
+        LOG(
+            "Mesh loaded: %s | Vertices: %u | Indices: %u",
+            mesh.name.c_str(),
+            vertexCount,
+            indexCount
+        );
+
+        loadedMeshes.push_back(std::move(mesh));
+    }
+
+    // --------------------------------------------------------
+    // COMPROBAR QUE SE HA LEÍDO TODO EL ARCHIVO
+    // --------------------------------------------------------
+
+    if (remaining != 0)
+    {
+        LOG("ERROR: Unexpected remaining data in mesh binary: %llu",
+            static_cast<unsigned long long>(remaining));
+
+        return false;
+    }
+
+    file.close();
+
+    // --------------------------------------------------------
+    // COMPROBAR ESCENA
+    // --------------------------------------------------------
+
+    auto engineScene = Engine::GetInstance().scene;
+
+    if (!engineScene)
+    {
+        LOG("ERROR: No active scene available");
+        return false;
+    }
+
+    // --------------------------------------------------------
+    // AÑADIR MESHES AL RESOURCE MANAGER
+    // --------------------------------------------------------
+
+    const size_t firstMeshIndex = meshes.size();
+
+    for (Mesh& mesh : loadedMeshes)
+    {
+        meshes.push_back(std::move(mesh));
+    }
+
+    // --------------------------------------------------------
+    // CREAR GAMEOBJECT DEL MODELO
+    // --------------------------------------------------------
+
+    GameObject& modelObject =
+        engineScene->CreateGameObject(modelName);
+
+    // --------------------------------------------------------
+    // CREAR GAMEOBJECTS HIJOS Y MESHRENDERERS
+    // --------------------------------------------------------
+
+    for (size_t i = 0; i < loadedMeshes.size(); ++i)
+    {
+        const size_t meshIndex = firstMeshIndex + i;
+
+        const Mesh& mesh = meshes[meshIndex];
+
+        GameObject& meshObject =
+            modelObject.CreateChild(mesh.name);
+
+        Component& component =
+            meshObject.CreateComponent(
+                ComponentType::MeshRenderer
+            );
+
+        auto* meshRenderer =
+            static_cast<MeshRenderer*>(&component);
+
+        meshRenderer->SetMeshIndex(meshIndex);
+    }
+
+    LOG(
+        "Model loaded successfully from Library: %s",
+        modelName.c_str()
+    );
+
+    LOG(
+        "Total meshes in ResourceManager: %d",
+        static_cast<int>(meshes.size())
+    );
+
+    return true;
+}
 bool ResourceManager::LoadTexture(
     const char* file_path,
     Texture& texture)

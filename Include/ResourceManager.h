@@ -10,6 +10,8 @@
 #include <assimp/postprocess.h>
 #include <glad/glad.h>
 #include <glm/glm.hpp>
+#include <string>
+#include <utility>
 
 struct Texture
 {
@@ -147,6 +149,10 @@ public:
 
     bool LoadModel(const char* file_path);
 
+    bool LoadModelFromLibrary(
+        const std::string& modelGUID,
+        const std::string& modelName
+    );
 
     // --------------------------------------------------------
     // ACCESS TO LOADED MESHES

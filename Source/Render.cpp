@@ -593,13 +593,24 @@ bool Render::Start()
         return false;
     }
 
-    // Cargar el modelo una sola vez.
-    if (!resourceManager.LoadModel(
-        "Assets/Models/BakerHouse.FBX"))
+    // --------------------------------------------------------
+    // CARGAR MODELO DESDE LIBRARY
+    // --------------------------------------------------------
+
+    const std::string bakerHouseGUID =
+        "b8311929-33ce-4fb6-aa98-742ff349f826";
+
+    if (!resourceManager.LoadModelFromLibrary(
+        bakerHouseGUID,
+        "BakerHouse"))
     {
-        LOG("ERROR: Failed to load BakerHouse.FBX");
+        LOG("ERROR: Failed to load BakerHouse from Library");
         return false;
     }
+
+    // --------------------------------------------------------
+    // OBTENER MESHES
+    // --------------------------------------------------------
 
     const auto& meshes = resourceManager.GetMeshes();
 
@@ -609,7 +620,10 @@ bool Render::Start()
         return false;
     }
 
-    // Subir todos los meshes a la GPU.
+    // --------------------------------------------------------
+    // SUBIR MESHES A GPU
+    // --------------------------------------------------------
+
     modelMeshes.clear();
 
     for (const Mesh& mesh : meshes)
@@ -617,13 +631,13 @@ bool Render::Start()
         modelMeshes.push_back(UploadMesh(mesh));
     }
 
-    LOG("Uploaded %d meshes to GPU",
-        static_cast<int>(modelMeshes.size()));
-
+    LOG(
+        "Uploaded %d meshes to GPU from Library",
+        static_cast<int>(modelMeshes.size())
+    );
 
     return true;
 }
-
 // ============================================================
 // UPLOAD MESH
 // Copia un Mesh de CPU a VRAM
