@@ -1,7 +1,7 @@
-
 #pragma once
 
 #include "Mesh.h"
+#include "AssetDatabase.h"
 
 #include <string>
 #include <vector>
@@ -9,11 +9,10 @@
 class ModelImporter
 {
 public:
-    // Importa un modelo mediante Assimp, convierte sus meshes
-    // a nuestro formato interno y los guarda en Library.
     static bool ImportModel(
         const std::string& modelPath,
         const std::string& modelGUID,
+        const AssetDatabase& assetDatabase,
         std::vector<Mesh>& importedMeshes,
         std::string& outputBinaryPath
     );

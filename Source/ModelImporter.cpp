@@ -17,6 +17,7 @@
 bool ModelImporter::ImportModel(
     const std::string& modelPath,
     const std::string& modelGUID,
+    const AssetDatabase& assetDatabase,
     std::vector<Mesh>& importedMeshes,
     std::string& outputBinaryPath)
 {
@@ -214,7 +215,28 @@ bool ModelImporter::ImportModel(
                         directory,
                         resolvedTexture))
                     {
-                        mesh.diffuseTexture = resolvedTexture;
+                        const AssetInfo* textureAsset =
+                            assetDatabase.FindByPath(resolvedTexture);
+
+                        if (textureAsset != nullptr &&
+                            textureAsset->assetType == "texture")
+                        {
+                            mesh.diffuseTexture = textureAsset->guid;
+
+                            LOG(
+                                "Mesh texture resolved to GUID: %s",
+                                mesh.diffuseTexture.c_str()
+                            );
+                        }
+                        else
+                        {
+                            mesh.diffuseTexture.clear();
+
+                            LOG(
+                                "WARNING: Texture not registered in AssetDatabase: %s",
+                                resolvedTexture.c_str()
+                            );
+                        }
                     }
                     else
                     {

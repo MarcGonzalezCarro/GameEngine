@@ -530,6 +530,7 @@ bool ResourceManager::Start()
         if (!ModelImporter::ImportModel(
             asset.path,
             asset.guid,
+            assetDatabase,
             importedMeshes,
             outputBinaryPath))
         {
@@ -1521,6 +1522,51 @@ bool ResourceManager::LoadModelFromLibrary(
 
     return true;
 }
+
+bool ResourceManager::LoadTextureFromLibrary(
+    const std::string& textureGUID,
+    Texture& texture)
+{
+    if (!IsValidGUID(textureGUID))
+    {
+        LOG(
+            "ERROR: Invalid texture GUID: %s",
+            textureGUID.c_str()
+        );
+
+        return false;
+    }
+
+    std::string inputPath;
+
+    LOG(
+        "Loading texture from Library: %s",
+        textureGUID.c_str()
+    );
+
+    if (!TextureSerializer::LoadTexture(
+        textureGUID,
+        texture,
+        inputPath))
+    {
+        LOG(
+            "ERROR: Could not load texture from Library: %s",
+            textureGUID.c_str()
+        );
+
+        return false;
+    }
+
+    LOG(
+        "Texture loaded from Library: %s (%dx%d)",
+        inputPath.c_str(),
+        texture.width,
+        texture.height
+    );
+
+    return true;
+}
+
 bool ResourceManager::LoadTexture(
     const char* file_path,
     Texture& texture)
@@ -1737,3 +1783,4 @@ bool ResourceManager::ResolveTexturePath(
 
     return false;
 }
+

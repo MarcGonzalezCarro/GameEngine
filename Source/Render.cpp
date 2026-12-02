@@ -463,8 +463,8 @@ MeshGPU Render::UploadMesh(const Mesh& mesh)
 
         Texture texture;
 
-        if (Engine::GetInstance().resourceManager->LoadTexture(
-            mesh.diffuseTexture.c_str(),
+        if (Engine::GetInstance().resourceManager->LoadTextureFromLibrary(
+            mesh.diffuseTexture,
             texture))
         {
             gpuMesh.textureID = UploadTexture(texture);

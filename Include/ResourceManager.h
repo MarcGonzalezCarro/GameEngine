@@ -3,6 +3,7 @@
 #include "Module.h"
 #include "AssetDatabase.h"
 #include "Mesh.h"
+#include "TextureSerializer.h"
 
 #include <vector>
 #include <filesystem>
@@ -68,6 +69,9 @@ public:
         const std::string& modelName
     );
 
+    bool LoadTextureFromLibrary(
+        const std::string& textureGUID,
+        Texture& texture);
     // --------------------------------------------------------
     // ACCESS TO LOADED MESHES
     // --------------------------------------------------------
