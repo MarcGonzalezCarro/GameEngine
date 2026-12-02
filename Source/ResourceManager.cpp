@@ -15,6 +15,251 @@
 #include <filesystem>
 #include <cstdio>
 #include <cctype>
+#include <array>
+#include <cstdint>
+#include <fstream>
+#include <iomanip>
+#include <map>
+#include <random>
+#include <sstream>
+
+
+namespace
+{
+    // ============================================================
+    // COMPROBAR SI UN ARCHIVO ESTÁ DENTRO DE ASSETS
+    // ============================================================
+
+    bool IsInsideAssetsDirectory(const std::string& filePath)
+    {
+        namespace fs = std::filesystem;
+
+        std::error_code error;
+
+        fs::path absoluteFile =
+            fs::absolute(filePath, error).lexically_normal();
+
+        if (error)
+            return false;
+
+        fs::path absoluteAssets =
+            fs::absolute("Assets", error).lexically_normal();
+
+        if (error)
+            return false;
+
+        fs::path relative =
+            absoluteFile.lexically_relative(absoluteAssets);
+
+        if (relative.empty() || relative.is_absolute())
+            return false;
+
+        auto first = relative.begin();
+
+        return first != relative.end() && *first != "..";
+    }
+
+
+    // ============================================================
+    // VALIDAR GUID
+    // Formato: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+    // ============================================================
+
+    bool IsValidGUID(const std::string& guid)
+    {
+        if (guid.size() != 36)
+            return false;
+
+        for (size_t i = 0; i < guid.size(); ++i)
+        {
+            if (i == 8 || i == 13 || i == 18 || i == 23)
+            {
+                if (guid[i] != '-')
+                    return false;
+            }
+            else if (!std::isxdigit(
+                static_cast<unsigned char>(guid[i])))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+
+    // ============================================================
+    // GENERAR GUID V4
+    // ============================================================
+
+    std::string GenerateGUID()
+    {
+        std::array<uint8_t, 16> bytes{};
+
+        std::random_device randomDevice;
+        std::mt19937_64 generator(randomDevice());
+
+        for (uint8_t& byte : bytes)
+        {
+            byte = static_cast<uint8_t>(
+                generator() & 0xFF
+                );
+        }
+
+        // UUID version 4
+        bytes[6] = (bytes[6] & 0x0F) | 0x40;
+
+        // UUID variant
+        bytes[8] = (bytes[8] & 0x3F) | 0x80;
+
+        std::ostringstream result;
+
+        result << std::hex
+            << std::setfill('0');
+
+        for (size_t i = 0; i < bytes.size(); ++i)
+        {
+            if (i == 4 || i == 6 || i == 8 || i == 10)
+                result << '-';
+
+            result << std::setw(2)
+                << static_cast<int>(bytes[i]);
+        }
+
+        return result.str();
+    }
+
+
+    // ============================================================
+    // CREAR O RECUPERAR META
+    // ============================================================
+
+    bool EnsureMetaFile(
+        const std::string& assetPath,
+        const std::string& assetType,
+        const std::string& importer,
+        const std::map<std::string, std::string>& defaultOptions)
+    {
+        namespace fs = std::filesystem;
+
+        fs::path metaPath = assetPath;
+        metaPath += ".meta";
+
+        std::map<std::string, std::string> metadata;
+
+        // --------------------------------------------------------
+        // LEER META EXISTENTE
+        // --------------------------------------------------------
+
+        if (fs::exists(metaPath))
+        {
+            std::ifstream input(metaPath);
+
+            if (input.is_open())
+            {
+                std::string line;
+
+                while (std::getline(input, line))
+                {
+                    const size_t separator =
+                        line.find('=');
+
+                    if (separator == std::string::npos)
+                        continue;
+
+                    const std::string key =
+                        line.substr(0, separator);
+
+                    const std::string value =
+                        line.substr(separator + 1);
+
+                    metadata[key] = value;
+                }
+
+                input.close();
+            }
+        }
+
+        bool changed = false;
+
+        // --------------------------------------------------------
+        // GUID
+        // --------------------------------------------------------
+
+        auto guidIt = metadata.find("guid");
+
+        if (guidIt == metadata.end() ||
+            !IsValidGUID(guidIt->second))
+        {
+            metadata["guid"] = GenerateGUID();
+            changed = true;
+        }
+
+        // --------------------------------------------------------
+        // METADATA GENERAL
+        // --------------------------------------------------------
+
+        auto SetIfMissing =
+            [&](const std::string& key,
+                const std::string& value)
+            {
+                if (metadata.find(key) == metadata.end())
+                {
+                    metadata[key] = value;
+                    changed = true;
+                }
+            };
+
+        SetIfMissing("meta_version", "1");
+        SetIfMissing("asset_type", assetType);
+        SetIfMissing("importer", importer);
+
+        // --------------------------------------------------------
+        // IMPORT OPTIONS
+        // No sobrescribir opciones que ya existan.
+        // --------------------------------------------------------
+
+        for (const auto& option : defaultOptions)
+        {
+            SetIfMissing(
+                option.first,
+                option.second
+            );
+        }
+
+        // --------------------------------------------------------
+        // SI NO HA CAMBIADO NADA, NO REESCRIBIR EL ARCHIVO
+        // --------------------------------------------------------
+
+        if (!changed)
+            return true;
+
+        // --------------------------------------------------------
+        // GUARDAR META
+        // --------------------------------------------------------
+
+        std::ofstream output(
+            metaPath,
+            std::ios::out | std::ios::trunc
+        );
+
+        if (!output.is_open())
+            return false;
+
+        for (const auto& entry : metadata)
+        {
+            output << entry.first
+                << "="
+                << entry.second
+                << "\n";
+        }
+
+        output.close();
+
+        return output.good();
+    }
+}
+
 
 // ============================================================
 // CONSTRUCTOR / DESTRUCTOR
@@ -173,6 +418,36 @@ bool ResourceManager::LoadModel(const char* file_path)
         return false;
     }
     
+
+    // ========================================================
+    // ASSET META
+    // ========================================================
+
+    if (IsInsideAssetsDirectory(modelPath))
+    {
+        const std::map<std::string, std::string> importOptions =
+        {
+            { "option.triangulate", "true" },
+            { "option.assimp_preset", "TargetRealtime_MaxQuality" }
+        };
+
+        if (!EnsureMetaFile(
+            modelPath,
+            "model",
+            "Assimp",
+            importOptions))
+        {
+            LOG(
+                "ERROR: Could not create model meta: %s",
+                modelPath.c_str()
+            );
+
+            aiReleaseImport(scene);
+            return false;
+        }
+    }
+
+
     std::string modelName = modelPath.substr(lastSlash + 1);
 
     const size_t dot = modelName.find_last_of('.');
@@ -522,6 +797,36 @@ bool ResourceManager::LoadTexture(
     texture.pixels.resize(size);
 
     memcpy(texture.pixels.data(), ilGetData(), size);
+
+
+    // ========================================================
+    // TEXTURE META
+    // ========================================================
+
+    if (IsInsideAssetsDirectory(file_path))
+    {
+        const std::map<std::string, std::string> importOptions =
+        {
+            { "option.output_format", "RGBA8" },
+            { "option.flip_vertical", "true" }
+        };
+
+        if (!EnsureMetaFile(
+            file_path,
+            "texture",
+            "DevIL",
+            importOptions))
+        {
+            LOG(
+                "ERROR: Could not create texture meta: %s",
+                file_path
+            );
+
+            ilDeleteImages(1, &imageID);
+            return false;
+        }
+    }
+
 
     LOG("Texture loaded: %dx%d",
         texture.width, texture.height);
