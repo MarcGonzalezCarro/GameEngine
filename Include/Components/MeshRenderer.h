@@ -57,5 +57,6 @@ private:
     bool showVertexNormals = false;
     bool useCheckerboard = false;
 
-    std::size_t meshIndex = 0;
+    std::size_t meshIndex =
+        std::numeric_limits<std::size_t>::max();
 };

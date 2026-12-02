@@ -450,3 +450,137 @@ bool GameObject::SetUID(const std::string& newUID)
     uid = newUID;
     return true;
 }
+
+
+nlohmann::json GameObject::Serialize() const
+{
+    nlohmann::json data;
+
+    data["UID"] = uid;
+    data["Name"] = name;
+    data["Active"] = active;
+
+    // Serializar componentes.
+    data["Components"] = nlohmann::json::array();
+
+    for (const auto& component : components)
+    {
+        if (component)
+            data["Components"].push_back(component->Serialize());
+    }
+
+    // Serializar hijos recursivamente.
+    data["Children"] = nlohmann::json::array();
+
+    for (const auto& child : children)
+    {
+        if (child)
+            data["Children"].push_back(child->Serialize());
+    }
+
+    return data;
+}
+
+bool GameObject::Deserialize(const nlohmann::json& data)
+{
+    if (!data.is_object())
+        return false;
+
+    // --------------------------------------------------------
+    // VALIDAR DATOS PRINCIPALES
+    // --------------------------------------------------------
+
+    if (!data.contains("UID") ||
+        !data["UID"].is_string() ||
+        !data.contains("Name") ||
+        !data["Name"].is_string() ||
+        !data.contains("Active") ||
+        !data["Active"].is_boolean() ||
+        !data.contains("Components") ||
+        !data["Components"].is_array() ||
+        !data.contains("Children") ||
+        !data["Children"].is_array())
+    {
+        return false;
+    }
+
+    const std::string newUID = data["UID"].get<std::string>();
+
+    if (!SetUID(newUID))
+        return false;
+
+    name = data["Name"].get<std::string>();
+    active = data["Active"].get<bool>();
+
+    // --------------------------------------------------------
+    // DESERIALIZAR COMPONENTES
+    // --------------------------------------------------------
+
+    for (const auto& componentData : data["Components"])
+    {
+        if (!componentData.is_object() ||
+            !componentData.contains("Type") ||
+            !componentData["Type"].is_string())
+        {
+            return false;
+        }
+
+        const std::string type =
+            componentData["Type"].get<std::string>();
+
+        ComponentType componentType = ComponentType::Unknown;
+
+        if (type == "Transform")
+            componentType = ComponentType::Transform;
+        else if (type == "MeshRenderer")
+            componentType = ComponentType::MeshRenderer;
+        else if (type == "Texture")
+            componentType = ComponentType::Texture;
+        else
+        {
+            // Todavía no tenemos implementada la carga de otros tipos.
+            return false;
+        }
+
+        Component* component = GetComponent(componentType);
+
+        if (component == nullptr)
+        {
+            component = &CreateComponent(componentType);
+        }
+
+        if (!component->Deserialize(componentData))
+            return false;
+    }
+
+    // --------------------------------------------------------
+    // DESERIALIZAR HIJOS
+    // --------------------------------------------------------
+
+    children.clear();
+
+    for (const auto& childData : data["Children"])
+    {
+        if (!childData.is_object() ||
+            !childData.contains("Name") ||
+            !childData["Name"].is_string())
+        {
+            return false;
+        }
+
+        const std::string childName =
+            childData["Name"].get<std::string>();
+
+        auto child = std::make_unique<GameObject>(
+            childName,
+            this
+        );
+
+        if (!child->Deserialize(childData))
+            return false;
+
+        children.push_back(std::move(child));
+    }
+
+    return true;
+}

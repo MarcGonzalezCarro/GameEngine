@@ -85,5 +85,8 @@ private:
     static std::string GenerateUID();
     static bool IsValidUID(const std::string& uid);
 
+    nlohmann::json Serialize() const;
+    bool Deserialize(const nlohmann::json& data);
+
     std::string uid;
 };

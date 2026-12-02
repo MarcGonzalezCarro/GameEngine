@@ -6,6 +6,10 @@
 #include <functional>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_inverse.hpp>
+#include <unordered_set>
+#include "ResourceManager.h"
+#include "Components/MeshRenderer.h"
+#include <limits>
 // ============================================================
 // CONSTRUCTOR
 // ============================================================
@@ -383,4 +387,198 @@ bool Scene::CleanUp()
     Clear();
 
     return true;
+}
+
+
+// ============================================================
+// SERIALIZE SCENE
+// ============================================================
+
+nlohmann::json Scene::Serialize() const
+{
+    nlohmann::json data;
+
+    data["RootObjects"] = nlohmann::json::array();
+
+    for (const auto& object : rootObjects)
+    {
+        if (object)
+            data["RootObjects"].push_back(object->Serialize());
+    }
+
+    return data;
+}
+
+
+// ============================================================
+// DESERIALIZE SCENE
+// ============================================================
+
+bool Scene::Deserialize(const nlohmann::json& data)
+{
+    if (!data.is_object() ||
+        !data.contains("RootObjects") ||
+        !data["RootObjects"].is_array() ||
+        data["RootObjects"].empty())
+    {
+        LOG("ERROR: Invalid scene data");
+        return false;
+    }
+
+    // Construimos la nueva escena temporalmente.
+    // La escena actual no se modifica hasta completar la carga.
+    std::vector<std::unique_ptr<GameObject>> loadedObjects;
+
+    for (const auto& objectData : data["RootObjects"])
+    {
+        if (!objectData.is_object() ||
+            !objectData.contains("Name") ||
+            !objectData["Name"].is_string())
+        {
+            LOG("ERROR: Invalid root GameObject data");
+            return false;
+        }
+
+        const std::string objectName =
+            objectData["Name"].get<std::string>();
+
+        auto object = std::make_unique<GameObject>(objectName);
+
+        if (!object->Deserialize(objectData))
+        {
+            LOG("ERROR: Could not deserialize GameObject: %s",
+                objectName.c_str());
+
+            return false;
+        }
+
+        loadedObjects.push_back(std::move(object));
+    }
+
+    // --------------------------------------------------------
+    // COMPROBAR UID DUPLICADOS
+    // --------------------------------------------------------
+
+    std::unordered_set<std::string> registeredUIDs;
+
+    std::function<bool(const GameObject*)> validateUIDs =
+        [&](const GameObject* object) -> bool
+        {
+            if (object == nullptr)
+                return false;
+
+            if (!registeredUIDs.insert(object->GetUID()).second)
+                return false;
+
+            for (const auto& child : object->GetChildren())
+            {
+                if (!validateUIDs(child.get()))
+                    return false;
+            }
+
+            return true;
+        };
+
+    for (const auto& object : loadedObjects)
+    {
+        if (!validateUIDs(object.get()))
+        {
+            LOG("ERROR: Duplicate GameObject UID in scene");
+            return false;
+        }
+    }
+
+    // --------------------------------------------------------
+    // REEMPLAZAR ESCENA ACTUAL
+    // --------------------------------------------------------
+
+    rootObjects = std::move(loadedObjects);
+
+    LOG("Scene deserialized successfully: %d root objects",
+        static_cast<int>(rootObjects.size()));
+
+    return true;
+}
+// ============================================================
+// RESOLVE MESH REFERENCES
+// ============================================================
+
+bool Scene::ResolveMeshReferences(ResourceManager& resourceManager)
+{
+    bool allResolved = true;
+
+    std::function<void(GameObject*)> resolveObject =
+        [&](GameObject* object)
+        {
+            if (object == nullptr)
+                return;
+
+            // --------------------------------------------
+            // RESOLVER MESHRRENDERER
+            // --------------------------------------------
+
+            Component* component =
+                object->GetComponent(ComponentType::MeshRenderer);
+
+            if (component != nullptr)
+            {
+                auto* meshRenderer =
+                    static_cast<MeshRenderer*>(component);
+
+                if (meshRenderer->HasMesh())
+                {
+                    std::size_t meshIndex = 0;
+
+                    if (resourceManager.LoadMeshFromLibrary(
+                        meshRenderer->GetModelGUID(),
+                        meshRenderer->GetSubMeshIndex(),
+                        meshIndex))
+                    {
+                        meshRenderer->SetMeshIndex(meshIndex);
+
+                        LOG(
+                            "Mesh reference resolved: %s | Submesh: %zu | Index: %zu",
+                            meshRenderer->GetModelGUID().c_str(),
+                            meshRenderer->GetSubMeshIndex(),
+                            meshIndex
+                        );
+                    }
+                    else
+                    {
+                        // Evitar que utilice accidentalmente el mesh 0.
+                        meshRenderer->SetMeshIndex(
+                            (std::numeric_limits<std::size_t>::max)()
+                        );
+
+                        LOG(
+                            "ERROR: Could not resolve mesh reference: %s | Submesh: %zu",
+                            meshRenderer->GetModelGUID().c_str(),
+                            meshRenderer->GetSubMeshIndex()
+                        );
+
+                        allResolved = false;
+                    }
+                }
+            }
+
+            // --------------------------------------------
+            // RECORRER HIJOS
+            // --------------------------------------------
+
+            for (const auto& child : object->GetChildren())
+            {
+                resolveObject(child.get());
+            }
+        };
+
+    // --------------------------------------------
+    // RECORRER RAÍCES
+    // --------------------------------------------
+
+    for (const auto& root : rootObjects)
+    {
+        resolveObject(root.get());
+    }
+
+    return allResolved;
 }

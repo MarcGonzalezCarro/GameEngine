@@ -18,6 +18,10 @@
 #include <glm/gtc/type_ptr.hpp>
 
 #include "ResourceManager.h"
+#include <filesystem>
+#include <fstream>
+#include <nlohmann/json.hpp>
+
 
 #include <cstdio>
 #include <cmath>
@@ -711,8 +715,14 @@ void Editor::DrawDockspace()
     ImGui::End();
 }
 
+
+
 void Editor::DrawMainMenu()
 {
+    // ========================================================
+    // MAIN MENU BAR
+    // ========================================================
+
     if (ImGui::BeginMainMenuBar())
     {
         // ====================================================
@@ -721,6 +731,20 @@ void Editor::DrawMainMenu()
 
         if (ImGui::BeginMenu("File"))
         {
+            if (ImGui::MenuItem("Save Scene"))
+            {
+                sceneDialogMode = 1;
+                strcpy_s(sceneFileName, "NewScene");
+            }
+
+            if (ImGui::MenuItem("Load Scene"))
+            {
+                sceneDialogMode = 2;
+                sceneFileName[0] = '\0';
+            }
+
+            ImGui::Separator();
+
             if (ImGui::MenuItem("Exit"))
             {
                 SDL_Event event{};
@@ -744,17 +768,8 @@ void Editor::DrawMainMenu()
 
             ImGui::Separator();
 
-            ImGui::MenuItem(
-                "Configuration",
-                nullptr,
-                &showConfiguration
-            );
-
-            ImGui::MenuItem(
-                "About",
-                nullptr,
-                &showAbout
-            );
+            ImGui::MenuItem("Configuration", nullptr, &showConfiguration);
+            ImGui::MenuItem("About", nullptr, &showAbout);
 
             ImGui::EndMenu();
         }
@@ -766,24 +781,16 @@ void Editor::DrawMainMenu()
         if (ImGui::BeginMenu("Geometry"))
         {
             if (ImGui::MenuItem("Cube"))
-            {
                 CreatePrimitive("Cube");
-            }
 
             if (ImGui::MenuItem("Sphere"))
-            {
                 CreatePrimitive("Sphere");
-            }
 
             if (ImGui::MenuItem("Plane"))
-            {
                 CreatePrimitive("Plane");
-            }
 
             if (ImGui::MenuItem("Cylinder"))
-            {
                 CreatePrimitive("Cylinder");
-            }
 
             ImGui::EndMenu();
         }
@@ -818,16 +825,181 @@ void Editor::DrawMainMenu()
             ImGui::Separator();
 
             if (ImGui::MenuItem("About"))
-            {
                 showAbout = true;
-            }
 
             ImGui::EndMenu();
         }
 
         ImGui::EndMainMenuBar();
     }
+
+    // ========================================================
+    // SCENE FILE POPUP
+    // ========================================================
+
+    if (sceneDialogMode != 0)
+    {
+        ImGui::OpenPopup("Scene File");
+    }
+
+    if (ImGui::BeginPopupModal(
+        "Scene File",
+        nullptr,
+        ImGuiWindowFlags_AlwaysAutoResize))
+    {
+        ImGui::Text(
+            sceneDialogMode == 1
+            ? "Save current scene"
+            : "Load scene"
+        );
+
+        ImGui::InputText(
+            "Scene name",
+            sceneFileName,
+            IM_ARRAYSIZE(sceneFileName)
+        );
+
+        ImGui::Separator();
+
+        // ====================================================
+        // SAVE / LOAD BUTTON
+        // ====================================================
+
+        if (ImGui::Button(
+            sceneDialogMode == 1 ? "Save" : "Load",
+            ImVec2(120, 0)))
+        {
+            std::string fileName(sceneFileName);
+
+            if (!fileName.empty() &&
+                fileName.find_first_of("/\\:") == std::string::npos &&
+                fileName != "." && fileName != "..")
+            {
+                if (fileName.size() < 5 ||
+                    fileName.substr(fileName.size() - 5) != ".json")
+                {
+                    fileName += ".json";
+                }
+
+                namespace fs = std::filesystem;
+
+                fs::path scenesPath =
+                    fs::path(SUPERENGINE_PROJECT_ROOT) /
+                    "Assets" / "Scenes";
+
+                fs::path filePath = scenesPath / fileName;
+
+                auto& engine = Engine::GetInstance();
+
+                // ============================================
+                // SAVE SCENE
+                // ============================================
+
+                if (sceneDialogMode == 1)
+                {
+                    std::error_code error;
+                    fs::create_directories(scenesPath, error);
+
+                    if (error)
+                    {
+                        LOG("ERROR: Could not create Scenes directory");
+                    }
+                    else
+                    {
+                        nlohmann::json sceneData =
+                            engine.scene->Serialize();
+
+                        std::ofstream file(filePath);
+
+                        if (file.is_open())
+                        {
+                            file << sceneData.dump(4);
+                            file.close();
+
+                            if (file.good())
+                            {
+                                LOG("Scene saved: %s",
+                                    filePath.string().c_str());
+                            }
+                            else
+                            {
+                                LOG("ERROR: Could not write scene file");
+                            }
+                        }
+                        else
+                        {
+                            LOG("ERROR: Could not open scene file");
+                        }
+                    }
+                }
+
+                // ============================================
+                // LOAD SCENE
+                // ============================================
+
+                else if (sceneDialogMode == 2)
+                {
+                    std::ifstream file(filePath);
+
+                    if (file.is_open())
+                    {
+                        try
+                        {
+                            nlohmann::json sceneData;
+                            file >> sceneData;
+                            file.close();
+
+                            if (engine.scene->Deserialize(sceneData))
+                            {
+                                selectedObject = nullptr;
+                                pendingReparentObject = nullptr;
+                                pendingReparentParent = nullptr;
+
+                                LOG("Scene loaded: %s",
+                                    filePath.string().c_str());
+                            }
+                            else
+                            {
+                                LOG("ERROR: Scene deserialization failed");
+                            }
+                        }
+                        catch (const nlohmann::json::exception& e)
+                        {
+                            LOG("ERROR: Invalid scene JSON: %s", e.what());
+                        }
+                    }
+                    else
+                    {
+                        LOG("ERROR: Could not open scene file: %s",
+                            filePath.string().c_str());
+                    }
+                }
+            }
+            else
+            {
+                LOG("ERROR: Invalid scene filename");
+            }
+
+            sceneDialogMode = 0;
+            ImGui::CloseCurrentPopup();
+        }
+
+        ImGui::SameLine();
+
+        // ====================================================
+        // CANCEL BUTTON
+        // ====================================================
+
+        if (ImGui::Button("Cancel", ImVec2(120, 0)))
+        {
+            sceneDialogMode = 0;
+            ImGui::CloseCurrentPopup();
+        }
+
+        ImGui::EndPopup();
+    }
 }
+
 
 void Editor::DrawSceneWindow()
 {

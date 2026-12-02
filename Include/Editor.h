@@ -80,6 +80,10 @@ private:
 
     int cullFaceMode = 0;  // 0 = BACK, 1 = FRONT, 2 = FRONT_AND_BACK
     int frontFaceMode = 0; // 0 = CCW, 1 = CW
+
+    // Scene file dialog
+    char sceneFileName[128] = "NewScene";
+    int sceneDialogMode = 0; // 0 = closed, 1 = save, 2 = load
 public:
     
 };

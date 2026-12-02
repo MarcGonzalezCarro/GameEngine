@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include "Scene/Component.h"
@@ -28,8 +27,16 @@ public:
 
     bool HasTexture() const;
 
+    void SetTextureGUID(const std::string& guid);
+    const std::string& GetTextureGUID() const;
+
+    nlohmann::json Serialize() const override;
+    bool Deserialize(const nlohmann::json& data) override;
+
 private:
     std::string texturePath;
+    std::string textureGUID;
+
     GLuint textureID = 0;
 
     int width = 0;

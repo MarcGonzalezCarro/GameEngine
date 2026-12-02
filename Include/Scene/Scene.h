@@ -4,10 +4,12 @@
 #include <vector>
 #include <memory>
 #include <string>
+#include <nlohmann/json.hpp>
 
 #include "Module.h"
 #include "Scene/GameObject.h"
 
+class ResourceManager;
 // ============================================================
 // SCENE
 // ============================================================
@@ -52,6 +54,9 @@ public:
     // Asignación segura de UUID (para futuras cargas de escenas)
     bool SetGameObjectUID(GameObject* object, const std::string& uid);
 
+    nlohmann::json Serialize() const;
+    bool Deserialize(const nlohmann::json& data);
+    bool ResolveMeshReferences(ResourceManager& resourceManager);
 private:
 
     // Objetos raíz de la escena
