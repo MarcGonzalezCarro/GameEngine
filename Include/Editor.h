@@ -4,7 +4,7 @@
 #include "Log.h" // Incluimos tu sistema de logs
 #include <string>
 #include <vector>
-
+#include <filesystem>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -32,7 +32,29 @@ public:
     // Consola
     void AddConsoleLog(const std::string& message);
 
+    void QueueExternalFileDrop(
+    const std::string& path,
+    float x,
+    float y
+);
+
 private:
+    struct PendingExternalFileDrop
+    {
+        std::string path;
+        float x = 0.0f;
+        float y = 0.0f;
+    };
+
+    struct ProjectFolderTarget
+    {
+        std::string path;
+        float minX = 0.0f;
+        float minY = 0.0f;
+        float maxX = 0.0f;
+        float maxY = 0.0f;
+    };
+
     void DrawHierarchy();
     void DrawHierarchyNode(GameObject& object);
     void DrawInspector();
@@ -42,6 +64,11 @@ private:
     void DrawDockspace();
     void DrawConfiguration();
     void DrawAbout();
+    void DrawProjectWindow();
+    void DrawProjectFolderTree(
+        const std::string& folderPath,
+        std::vector<ProjectFolderTarget>& folderTargets
+    );
     bool imguiInitialized = false;
 
     void CreatePrimitive(const std::string& primitiveName);
@@ -84,6 +111,14 @@ private:
     // Scene file dialog
     char sceneFileName[128] = "NewScene";
     int sceneDialogMode = 0; // 0 = closed, 1 = save, 2 = load
-public:
+
+    bool showProject = true;
+
+    std::filesystem::path currentProjectFolder;
+    std::filesystem::path projectCurrentPath;
+
     
+
+    std::vector<PendingExternalFileDrop> pendingExternalDrops;
+
 };

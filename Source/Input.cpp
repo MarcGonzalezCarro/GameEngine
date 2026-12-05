@@ -14,6 +14,7 @@
 #include <imgui_impl_opengl3.h>
 #include <imgui_impl_sdl3.h>
 
+
 #define MAX_KEYS 300
 
 Input::Input() : Module()
@@ -86,187 +87,19 @@ bool Input::PreUpdate()
         case SDL_EVENT_QUIT:
             windowEvents[WE_QUIT] = true;
             break;
+        
         case SDL_EVENT_DROP_FILE:
         {
-            if (event.drop.data == nullptr)
-                break;
-
-
-            std::string droppedPath =
-                event.drop.data;
-
-            LOG(
-                "Dropped file: %s",
-                droppedPath.c_str()
-            );
-
-            std::string extension;
-
-            size_t dot = droppedPath.find_last_of('.');
-
-            if (dot != std::string::npos)
+            if (event.drop.data != nullptr)
             {
-                extension = droppedPath.substr(dot);
+                const std::string droppedPath = event.drop.data;
 
-                std::transform(extension.begin(), extension.end(), extension.begin(),[](unsigned char c)
-                    {
-                        return static_cast<char>(std::tolower(c));
-                    }
-                );
+                if (Engine::GetInstance().editor != nullptr)
+                {
+                    Engine::GetInstance().editor->QueueExternalFileDrop(
+                        droppedPath, event.drop.x, event.drop.y);
+                }
             }
-
-
-            std::transform(extension.begin(), extension.end(), extension.begin(),[](unsigned char c)
-                {
-                    return static_cast<char>(std::tolower(c));
-                }
-            );
-
-
-            auto& engine = Engine::GetInstance();
-
-
-            // ========================================================
-            // MODEL
-            // ========================================================
-
-            if (extension == ".fbx" ||
-                extension == ".obj" ||
-                extension == ".gltf" ||
-                extension == ".glb")
-            {
-
-                auto& resourceManager = *engine.resourceManager;
-                auto& render = *engine.render;
-
-                // Guardar cuántos meshes había ANTES de importar.
-                const std::size_t firstNewMesh =
-                    resourceManager.GetMeshes().size();
-
-                // Cargar el nuevo modelo.
-                // LoadModel crea el GameObject y sus MeshRenderer.
-                if (!resourceManager.LoadModel(droppedPath.c_str()))
-                {
-                    LOG("Failed to load model: %s", droppedPath.c_str());
-                    break;
-                }
-
-                const std::vector<Mesh>& meshes =
-                    resourceManager.GetMeshes();
-
-                const std::size_t totalMeshes = meshes.size();
-
-                // Comprobar que se han añadido meshes.
-                if (totalMeshes <= firstNewMesh)
-                {
-                    LOG("No new meshes loaded: %s", droppedPath.c_str());
-                    break;
-                }
-
-                // Subir SOLO los meshes del modelo recién importado.
-                for (std::size_t i = firstNewMesh; i < totalMeshes; ++i)
-                {
-                    MeshGPU gpuMesh = render.UploadMesh(meshes[i]);
-                    render.modelMeshes.push_back(gpuMesh);
-                }
-
-                LOG(
-                    "Model loaded: %s. New meshes: %d, GPU start index: %d",
-                    droppedPath.c_str(),
-                    static_cast<int>(totalMeshes - firstNewMesh),
-                    static_cast<int>(firstNewMesh)
-                );
-
-            }
-
-            // ========================================================
-            // TEXTURE
-            // ========================================================
-
-            else if (extension == ".png" ||
-                extension == ".jpg" ||
-                extension == ".jpeg" ||
-                extension == ".tga" ||
-                extension == ".bmp" ||
-                extension == ".dds")
-            {
-                auto& engine = Engine::GetInstance();
-
-                // ----------------------------------------------------
-                // 1. Comprobar el editor
-                // ----------------------------------------------------
-
-                if (engine.editor == nullptr)
-                {
-                    LOG("Cannot assign texture: Editor is null");
-                    break;
-                }
-
-                // ----------------------------------------------------
-                // 2. Obtener el objeto seleccionado
-                // ----------------------------------------------------
-
-                GameObject* selectedObject =
-                    engine.editor->GetSelectedObject();
-
-                if (selectedObject == nullptr)
-                {
-                    LOG("Cannot assign texture: no GameObject selected");
-                    break;
-                }
-
-                // ----------------------------------------------------
-                // 3. Obtener o crear MeshRenderer
-                // ----------------------------------------------------
-
-                Component* component =
-                    selectedObject->GetComponent(
-                        ComponentType::MeshRenderer);
-
-                MeshRenderer* meshRenderer = nullptr;
-
-                if (component != nullptr)
-                {
-                    meshRenderer =
-                        static_cast<MeshRenderer*>(component);
-                }
-                else
-                {
-                    meshRenderer =
-                        static_cast<MeshRenderer*>(
-                            &selectedObject->CreateComponent(
-                                ComponentType::MeshRenderer));
-                }
-
-                // ----------------------------------------------------
-                // 4. Guardar la ruta de la textura
-                // ----------------------------------------------------
-
-                // Render cargará la imagen y la subirá a OpenGL
-                // cuando necesite dibujar este objeto.
-                meshRenderer->SetTexturePath(droppedPath);
-
-                LOG(
-                    "Texture override assigned to '%s': %s",
-                    selectedObject->GetName().c_str(),
-                    droppedPath.c_str());
-            }
-
-
-
-            // ========================================================
-            // UNKNOWN
-            // ========================================================
-
-            else
-            {
-                LOG(
-                    "Unsupported file type: %s",
-                    droppedPath.c_str()
-                );
-            }
-
-
             break;
         }
 

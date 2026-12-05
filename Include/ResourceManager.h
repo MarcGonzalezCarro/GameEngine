@@ -135,6 +135,11 @@ public:
         const std::string& meshGUID,
         std::size_t subMeshIndex
     ) const;
+
+    const std::filesystem::path& GetAssetsRoot() const
+    {
+        return assetsRoot;
+    }
 private:
 
     // --------------------------------------------------------

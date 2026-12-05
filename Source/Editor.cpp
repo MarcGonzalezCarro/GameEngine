@@ -490,7 +490,13 @@ bool Editor::Start()
 {
     LOG("Editor::Start");
 
-    
+    auto& engine = Engine::GetInstance();
+
+    if (engine.resourceManager)
+    {
+        currentProjectFolder =
+            engine.resourceManager->GetAssetsRoot();
+    }
 
     return true;
 }
@@ -677,6 +683,9 @@ bool Editor::PostUpdate()
     if (showAbout)
         DrawAbout();
 
+    if (showProject)
+        DrawProjectWindow();
+
     ImGui::Render();
 
     ImGui_ImplOpenGL3_RenderDrawData(
@@ -764,6 +773,7 @@ void Editor::DrawMainMenu()
             ImGui::MenuItem("Scene", nullptr, &showScene);
             ImGui::MenuItem("Hierarchy", nullptr, &showHierarchy);
             ImGui::MenuItem("Inspector", nullptr, &showInspector);
+            ImGui::MenuItem("Project", nullptr, &showProject);
             ImGui::MenuItem("Console", nullptr, &showConsole);
 
             ImGui::Separator();
@@ -1238,6 +1248,353 @@ void Editor::DrawHierarchyNode(GameObject& object)
         ImGui::TreePop();
     }
 }
+
+
+
+void Editor::DrawProjectWindow()
+{
+    namespace fs = std::filesystem;
+
+    const fs::path assetsRoot =
+        fs::path(SUPERENGINE_PROJECT_ROOT) / "Assets";
+
+    if (!fs::exists(assetsRoot))
+        return;
+
+    std::vector<ProjectFolderTarget> folderTargets;
+
+    if (!ImGui::Begin("Project", &showProject))
+    {
+        ImGui::End();
+        return;
+    }
+
+    const ImVec2 projectWindowMin = ImGui::GetWindowPos();
+    const ImVec2 projectWindowSize = ImGui::GetWindowSize();
+
+    const ImVec2 projectWindowMax(
+        projectWindowMin.x + projectWindowSize.x,
+        projectWindowMin.y + projectWindowSize.y
+    );
+
+    // ========================================================
+    // BREADCRUMB
+    // ========================================================
+
+    ImGui::Text("Assets");
+
+    fs::path relativePath =
+        fs::path(projectCurrentPath).lexically_relative("Assets");
+
+    fs::path currentFolder = assetsRoot / relativePath;
+
+    if (!fs::exists(currentFolder) ||
+        !fs::is_directory(currentFolder))
+    {
+        projectCurrentPath = "Assets";
+        currentFolder = assetsRoot;
+    }
+
+    ImGui::SameLine();
+
+    if (ImGui::Button("Root"))
+        projectCurrentPath = "Assets";
+
+    ImGui::Separator();
+
+    // ========================================================
+    // FOLDER TREE
+    // ========================================================
+
+    ImGui::BeginChild(
+        "ProjectFolderTree",
+        ImVec2(200.0f, 0.0f),
+        ImGuiChildFlags_Borders
+    );
+
+    DrawProjectFolderTree("Assets", folderTargets);
+
+    ImGui::EndChild();
+
+    ImGui::SameLine();
+
+    // ========================================================
+    // CURRENT FOLDER CONTENT
+    // ========================================================
+
+    ImGui::BeginChild(
+        "ProjectContent",
+        ImVec2(0.0f, 0.0f),
+        ImGuiChildFlags_Borders
+    );
+
+    ImGui::Text("%s", projectCurrentPath.c_str());
+    ImGui::Separator();
+
+    std::error_code error;
+
+    for (const auto& entry :
+        fs::directory_iterator(currentFolder, error))
+    {
+        if (error)
+            break;
+
+        const std::string name =
+            entry.path().filename().string();
+
+        if (entry.is_directory())
+        {
+            if (ImGui::Selectable(
+                ("[Folder] " + name).c_str(),
+                false,
+                ImGuiSelectableFlags_AllowDoubleClick))
+            {
+                if (ImGui::IsMouseDoubleClicked(0))
+                {
+                    projectCurrentPath =
+                        (fs::path(projectCurrentPath) / name)
+                        .generic_string();
+                }
+            }
+
+            // Registrar únicamente las carpetas como destinos.
+
+            const ImVec2 min = ImGui::GetItemRectMin();
+            const ImVec2 max = ImGui::GetItemRectMax();
+
+            folderTargets.push_back({
+                (fs::path(projectCurrentPath) / name).generic_string(),
+                min.x,
+                min.y,
+                max.x,
+                max.y
+                });
+        }
+        else
+        {
+            if (entry.path().extension() == ".meta")
+                continue;
+
+            ImGui::Selectable(
+                ("[File] " + name).c_str()
+            );
+        }
+    }
+
+    ImGui::EndChild();
+
+    // --------------------------------------------------------
+// EXTERNAL FILE DROP
+// --------------------------------------------------------
+
+    if (!pendingExternalDrops.empty())
+    {
+        bool copiedAnyFile = false;
+
+        for (const PendingExternalFileDrop& drop : pendingExternalDrops)
+        {
+            // Comprobar si el archivo se ha soltado dentro de Project.
+
+            const bool insideProject =
+                drop.x >= projectWindowMin.x &&
+                drop.x <= projectWindowMax.x &&
+                drop.y >= projectWindowMin.y &&
+                drop.y <= projectWindowMax.y;
+
+            if (!insideProject)
+                continue;
+
+            // Por defecto, copiar a la carpeta actualmente seleccionada.
+
+            std::string destinationFolder = projectCurrentPath.generic_string();
+
+            // Si se ha soltado encima de una carpeta concreta,
+            // utilizar esa carpeta como destino.
+
+            for (const ProjectFolderTarget& target : folderTargets)
+            {
+                const bool insideFolder =
+                    drop.x >= target.minX &&
+                    drop.x <= target.maxX &&
+                    drop.y >= target.minY &&
+                    drop.y <= target.maxY;
+
+                if (insideFolder)
+                {
+                    destinationFolder = target.path;
+                    break;
+                }
+            }
+
+            const fs::path sourcePath = fs::path(drop.path);
+
+            if (!fs::exists(sourcePath) ||
+                !fs::is_regular_file(sourcePath))
+            {
+                LOG("ERROR: Invalid dropped file: %s", drop.path.c_str());
+                continue;
+            }
+
+            const fs::path relativeDestination =
+                fs::path(destinationFolder).lexically_relative("Assets");
+
+            const fs::path destinationDirectory =
+                assetsRoot / relativeDestination;
+
+            const fs::path destinationPath =
+                destinationDirectory / sourcePath.filename();
+
+            std::error_code error;
+
+            fs::copy_file(
+                sourcePath,
+                destinationPath,
+                fs::copy_options::none,
+                error
+            );
+
+            if (error)
+            {
+                LOG(
+                    "ERROR: Could not copy asset: %s",
+                    error.message().c_str()
+                );
+                continue;
+            }
+
+            LOG(
+                "Asset copied to Assets: %s",
+                destinationPath.string().c_str()
+            );
+
+            AddConsoleLog(
+                "Asset copied: " + destinationPath.filename().string()
+            );
+
+            copiedAnyFile = true;
+        }
+
+        pendingExternalDrops.clear();
+
+        // Actualizar el AssetDatabase para generar los .meta.
+
+        if (copiedAnyFile)
+        {
+            Engine& engine = Engine::GetInstance();
+
+            if (engine.resourceManager != nullptr)
+            {
+                if (!engine.resourceManager->GetAssetDatabase().Refresh(
+                    assetsRoot.string()))
+                {
+                    LOG("ERROR: Could not refresh AssetDatabase");
+                }
+                else
+                {
+                    LOG("AssetDatabase refreshed successfully");
+                }
+            }
+        }
+    }
+
+    ImGui::End();
+}
+
+
+void Editor::DrawProjectFolderTree(
+    const std::string& folderPath,
+    std::vector<ProjectFolderTarget>& folderTargets
+)
+{
+    namespace fs = std::filesystem;
+
+    const fs::path assetsRoot =
+        fs::path(SUPERENGINE_PROJECT_ROOT) / "Assets";
+
+    const fs::path relativePath =
+        fs::path(folderPath).lexically_relative("Assets");
+
+    const fs::path absolutePath =
+        assetsRoot / relativePath;
+
+    if (!fs::exists(absolutePath) ||
+        !fs::is_directory(absolutePath))
+        return;
+
+    const std::string folderName =
+        fs::path(folderPath).filename().string();
+
+    const bool selected =
+        projectCurrentPath == folderPath;
+
+    ImGuiTreeNodeFlags flags =
+        ImGuiTreeNodeFlags_OpenOnArrow |
+        ImGuiTreeNodeFlags_SpanAvailWidth;
+
+    if (selected)
+        flags |= ImGuiTreeNodeFlags_Selected;
+
+    std::error_code error;
+    bool hasSubdirectories = false;
+
+    for (const auto& entry : fs::directory_iterator(absolutePath, error))
+    {
+        if (error)
+            break;
+
+        if (entry.is_directory())
+        {
+            hasSubdirectories = true;
+            break;
+        }
+    }
+
+    if (!hasSubdirectories)
+        flags |= ImGuiTreeNodeFlags_Leaf;
+
+    const bool opened = ImGui::TreeNodeEx(
+        folderPath.c_str(),
+        flags,
+        "%s",
+        folderName.c_str()
+    );
+
+    const ImVec2 min = ImGui::GetItemRectMin();
+    const ImVec2 max = ImGui::GetItemRectMax();
+
+    folderTargets.push_back({
+        folderPath,
+        min.x,
+        min.y,
+        max.x,
+        max.y
+        });
+
+    if (ImGui::IsItemClicked())
+        projectCurrentPath = folderPath;
+
+    if (opened)
+    {
+        for (const auto& entry : fs::directory_iterator(absolutePath, error))
+        {
+            if (error)
+                break;
+
+            if (!entry.is_directory())
+                continue;
+
+            const std::string childPath =
+                (fs::path(folderPath) /
+                    entry.path().filename()).generic_string();
+
+            DrawProjectFolderTree(childPath, folderTargets);
+        }
+
+        ImGui::TreePop();
+    }
+}
+
+
 
 void Editor::DrawConfiguration()
 {
@@ -2153,6 +2510,17 @@ void Editor::CreatePrimitive(const std::string& primitiveName)
     AddConsoleLog("Created primitive: " + primitiveName);
 }
 
+void Editor::QueueExternalFileDrop(
+    const std::string& path,
+    float x,
+    float y
+)
+{
+    if (path.empty())
+        return;
+
+    pendingExternalDrops.push_back({ path, x, y });
+}
 
 void Camera::ProcessMouseMovement(
     float xoffset,
