@@ -16,6 +16,7 @@
 #include <utility>
 #include <unordered_map>
 #include <cstddef>
+#include <limits>
 
 struct Texture
 {
@@ -130,6 +131,10 @@ public:
         std::size_t& outputMeshIndex
     );
 
+    const Mesh* GetMesh(
+        const std::string& meshGUID,
+        std::size_t subMeshIndex
+    ) const;
 private:
 
     // --------------------------------------------------------
@@ -148,4 +153,7 @@ private:
     std::filesystem::path projectRoot;
     std::filesystem::path assetsRoot;
     std::filesystem::path libraryRoot;
+
+    static constexpr std::size_t InvalidMeshIndex =
+        std::numeric_limits<std::size_t>::max();
 };

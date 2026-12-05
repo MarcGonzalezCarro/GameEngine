@@ -38,7 +38,9 @@ namespace
     // COMPROBAR SI UN ARCHIVO ESTÁ DENTRO DE ASSETS
     // ============================================================
 
-    bool IsInsideAssetsDirectory(const std::string& filePath)
+    bool IsInsideAssetsDirectory(
+        const std::string& filePath,
+        const std::filesystem::path& assetsDirectory)
     {
         namespace fs = std::filesystem;
 
@@ -50,21 +52,50 @@ namespace
         if (error)
             return false;
 
+        error.clear();
+
         fs::path absoluteAssets =
-            fs::absolute("Assets", error).lexically_normal();
+            fs::absolute(assetsDirectory, error).lexically_normal();
 
         if (error)
             return false;
 
-        fs::path relative =
-            absoluteFile.lexically_relative(absoluteAssets);
+        // Convertir ambas rutas a formato comparable.
+        std::string fileString = absoluteFile.generic_string();
+        std::string assetsString = absoluteAssets.generic_string();
 
-        if (relative.empty() || relative.is_absolute())
+        // Windows no distingue entre mayúsculas y minúsculas
+        // en las rutas. Normalizamos para reproducir ese comportamiento.
+        auto toLower = [](std::string& value)
+            {
+                for (char& character : value)
+                {
+                    character = static_cast<char>(
+                        std::tolower(static_cast<unsigned char>(character))
+                        );
+                }
+            };
+
+        toLower(fileString);
+        toLower(assetsString);
+
+        // Eliminar posibles barras finales de Assets.
+        while (!assetsString.empty() && assetsString.back() == '/')
+        {
+            assetsString.pop_back();
+        }
+
+        // El archivo debe estar dentro de Assets, no fuera
+        // ni en una carpeta cuyo nombre simplemente empiece igual.
+        if (fileString.size() <= assetsString.size())
             return false;
 
-        auto first = relative.begin();
-
-        return first != relative.end() && *first != "..";
+        return fileString.compare(
+            0,
+            assetsString.size(),
+            assetsString
+        ) == 0
+            && fileString[assetsString.size()] == '/';
     }
 
 
@@ -773,7 +804,7 @@ bool ResourceManager::LoadModel(const char* file_path)
     // ASSET META
     // ========================================================
 
-    if (IsInsideAssetsDirectory(modelPath))
+    if (IsInsideAssetsDirectory(modelPath, assetsRoot))
     {
         const std::map<std::string, std::string> importOptions =
         {
@@ -799,7 +830,7 @@ bool ResourceManager::LoadModel(const char* file_path)
 
     std::string modelGUID;
 
-    if (IsInsideAssetsDirectory(modelPath))
+    if (IsInsideAssetsDirectory(modelPath, assetsRoot))
     {
         LOG("Looking for asset path: %s", modelPath.c_str());
 
@@ -819,7 +850,7 @@ bool ResourceManager::LoadModel(const char* file_path)
         {
             LOG("Asset not found in database. Refreshing...");
 
-            if (!assetDatabase.Refresh("Assets"))
+            if (!assetDatabase.Refresh(assetsRoot.string()))
             {
                 LOG("ERROR: Could not refresh AssetDatabase");
                 aiReleaseImport(scene);
@@ -1087,13 +1118,28 @@ bool ResourceManager::LoadModel(const char* file_path)
                         modelDirectory,
                         resolvedTexture))
                     {
-                        mesh.diffuseTexture = resolvedTexture;
+                        const AssetInfo* textureAsset =
+                            assetDatabase.FindByPath(resolvedTexture);
 
-                        LOG(
-                            "Mesh %d texture resolved: %s",
-                            i,
-                            mesh.diffuseTexture.c_str()
-                        );
+                        if (textureAsset != nullptr &&
+                            textureAsset->assetType == "texture")
+                        {
+                            mesh.diffuseTexture = textureAsset->guid;
+
+                            LOG(
+                                "Mesh texture resolved to GUID: %s",
+                                mesh.diffuseTexture.c_str()
+                            );
+                        }
+                        else
+                        {
+                            mesh.diffuseTexture.clear();
+
+                            LOG(
+                                "WARNING: Texture not registered in AssetDatabase: %s",
+                                resolvedTexture.c_str()
+                            );
+                        }
                     }
                     else
                     {
@@ -1128,6 +1174,22 @@ bool ResourceManager::LoadModel(const char* file_path)
         const size_t meshIndex = meshes.size();
 
         meshes.push_back(std::move(mesh));
+
+        // Registrar la referencia persistente del submesh.
+        if (!modelGUID.empty())
+        {
+            if (!RegisterMesh(modelGUID, i, meshIndex))
+            {
+                LOG(
+                    "ERROR: Could not register imported mesh. GUID: %s | Submesh: %u",
+                    modelGUID.c_str(),
+                    i
+                );
+
+                aiReleaseImport(scene);
+                return false;
+            }
+        }
 
         GameObject& meshObject =
             modelObject.CreateChild(meshName);
@@ -1194,6 +1256,7 @@ bool ResourceManager::LoadModel(const char* file_path)
 // No utiliza Assimp.
 // ============================================================
 
+
 bool ResourceManager::LoadModelFromLibrary(
     const std::string& modelGUID,
     const std::string& modelName)
@@ -1211,13 +1274,43 @@ bool ResourceManager::LoadModelFromLibrary(
     }
 
     // --------------------------------------------------------
+    // COMPROBAR SI EL MODELO YA ESTÁ CARGADO
+    // --------------------------------------------------------
+
+    auto registered = meshRegistry.find(modelGUID);
+
+    if (registered != meshRegistry.end() &&
+        !registered->second.empty())
+    {
+        bool alreadyLoaded = true;
+
+        for (std::size_t meshIndex : registered->second)
+        {
+            if (meshIndex == InvalidMeshIndex ||
+                meshIndex >= meshes.size())
+            {
+                alreadyLoaded = false;
+                break;
+            }
+        }
+
+        if (alreadyLoaded)
+        {
+            LOG("Model already loaded in ResourceManager: %s",
+                modelGUID.c_str());
+
+            return true;
+        }
+    }
+
+    // --------------------------------------------------------
     // CONSTRUIR RUTA DEL BINARIO
     // --------------------------------------------------------
 
     const std::string folderName = modelGUID.substr(0, 2);
 
     const std::filesystem::path binaryPath =
-        std::filesystem::path("Library") /
+        libraryRoot /
         "Meshes" /
         folderName /
         (modelGUID + ".meshbin");
@@ -1313,8 +1406,6 @@ bool ResourceManager::LoadModelFromLibrary(
         return false;
     }
 
-    // Cada mesh necesita al menos 32 bytes de cabecera,
-    // sin contar geometría ni strings.
     if (meshCount > remaining / 32)
     {
         LOG("ERROR: Invalid mesh count in binary");
@@ -1328,27 +1419,20 @@ bool ResourceManager::LoadModelFromLibrary(
     // --------------------------------------------------------
 
     std::vector<Mesh> loadedMeshes;
-
     loadedMeshes.reserve(meshCount);
 
     for (uint32_t i = 0; i < meshCount; ++i)
     {
         Mesh mesh;
 
-        // ----------------------------------------------------
-        // NOMBRE
-        // ----------------------------------------------------
-
+        // Nombre
         if (!ReadString(file, mesh.name, remaining))
         {
             LOG("ERROR: Could not read mesh name: %u", i);
             return false;
         }
 
-        // ----------------------------------------------------
-        // CANTIDADES
-        // ----------------------------------------------------
-
+        // Cantidades
         uint32_t vertexCount = 0;
         uint32_t indexCount = 0;
 
@@ -1384,10 +1468,7 @@ bool ResourceManager::LoadModelFromLibrary(
         mesh.num_vertices = vertexCount;
         mesh.num_indices = indexCount;
 
-        // ----------------------------------------------------
-        // COLOR DIFUSO
-        // ----------------------------------------------------
-
+        // Color difuso
         float diffuseColor[4] = {};
 
         if (!ReadBytes(
@@ -1407,10 +1488,7 @@ bool ResourceManager::LoadModelFromLibrary(
             diffuseColor[3]
         );
 
-        // ----------------------------------------------------
-        // TEXTURA
-        // ----------------------------------------------------
-
+        // Textura
         if (!ReadString(
             file,
             mesh.diffuseTexture,
@@ -1420,11 +1498,7 @@ bool ResourceManager::LoadModelFromLibrary(
             return false;
         }
 
-        // ----------------------------------------------------
-        // VÉRTICES
-        // XYZ + UV = 5 floats
-        // ----------------------------------------------------
-
+        // Vértices: XYZ + UV
         const size_t vertexDataSize =
             static_cast<size_t>(vertexCount) *
             5 *
@@ -1453,10 +1527,7 @@ bool ResourceManager::LoadModelFromLibrary(
             }
         }
 
-        // ----------------------------------------------------
-        // ÍNDICES
-        // ----------------------------------------------------
-
+        // Índices
         const size_t indexDataSize =
             static_cast<size_t>(indexCount) *
             sizeof(GLuint);
@@ -1481,7 +1552,6 @@ bool ResourceManager::LoadModelFromLibrary(
                 return false;
             }
 
-            // Comprobar que los índices apuntan a vértices válidos.
             for (uint32_t j = 0; j < indexCount; ++j)
             {
                 if (mesh.indices[j] >= vertexCount)
@@ -1522,81 +1592,51 @@ bool ResourceManager::LoadModelFromLibrary(
     file.close();
 
     // --------------------------------------------------------
-    // COMPROBAR ESCENA
-    // --------------------------------------------------------
-
-    auto engineScene = Engine::GetInstance().scene;
-
-    if (!engineScene)
-    {
-        LOG("ERROR: No active scene available");
-        return false;
-    }
-
-    // --------------------------------------------------------
     // AÑADIR MESHES AL RESOURCE MANAGER
     // --------------------------------------------------------
 
-    const size_t firstMeshIndex = meshes.size();
+    const std::size_t firstMeshIndex = meshes.size();
+    const std::size_t loadedMeshCount = loadedMeshes.size();
 
     for (Mesh& mesh : loadedMeshes)
     {
         meshes.push_back(std::move(mesh));
     }
 
-    for (size_t i = 0; i < loadedMeshes.size(); ++i)
+    // --------------------------------------------------------
+    // REGISTRAR REFERENCIAS GUID + SUBMESH
+    // --------------------------------------------------------
+
+    for (std::size_t i = 0; i < loadedMeshCount; ++i)
     {
-        RegisterMesh(
-            modelGUID,
-            i,
-            firstMeshIndex + i
-        );
-    }
+        const std::size_t meshIndex = firstMeshIndex + i;
 
-    // --------------------------------------------------------
-    // CREAR GAMEOBJECT DEL MODELO
-    // --------------------------------------------------------
-
-    GameObject& modelObject =
-        engineScene->CreateGameObject(modelName);
-
-    // --------------------------------------------------------
-    // CREAR GAMEOBJECTS HIJOS Y MESHRENDERERS
-    // --------------------------------------------------------
-
-    for (size_t i = 0; i < loadedMeshes.size(); ++i)
-    {
-        const size_t meshIndex = firstMeshIndex + i;
-
-        const Mesh& mesh = meshes[meshIndex];
-
-        GameObject& meshObject =
-            modelObject.CreateChild(mesh.name);
-
-        Component& component =
-            meshObject.CreateComponent(
-                ComponentType::MeshRenderer
+        if (!RegisterMesh(modelGUID, i, meshIndex))
+        {
+            LOG(
+                "ERROR: Could not register mesh reference. GUID: %s | Submesh: %zu",
+                modelGUID.c_str(),
+                i
             );
 
-        auto* meshRenderer =
-            static_cast<MeshRenderer*>(&component);
-
-        meshRenderer->SetModelReference(modelGUID, i);
-        meshRenderer->SetMeshIndex(meshIndex);
+            return false;
+        }
     }
 
     LOG(
         "Model loaded successfully from Library: %s",
-        modelName.c_str()
+        modelGUID.c_str()
     );
 
     LOG(
-        "Total meshes in ResourceManager: %d",
-        static_cast<int>(meshes.size())
+        "Loaded %zu meshes. Total meshes in ResourceManager: %zu",
+        loadedMeshCount,
+        meshes.size()
     );
 
     return true;
 }
+
 
 bool ResourceManager::LoadTextureFromLibrary(
     const std::string& textureGUID,
@@ -1686,7 +1726,7 @@ bool ResourceManager::LoadTexture(
     // TEXTURE META
     // ========================================================
 
-    if (IsInsideAssetsDirectory(file_path))
+    if (IsInsideAssetsDirectory(file_path, assetsRoot))
     {
         const std::map<std::string, std::string> importOptions =
         {
@@ -1876,7 +1916,10 @@ bool ResourceManager::RegisterMesh(
 
     if (registeredMeshes.size() <= subMeshIndex)
     {
-        registeredMeshes.resize(subMeshIndex + 1);
+        registeredMeshes.resize(
+            subMeshIndex + 1,
+            InvalidMeshIndex
+        );
     }
 
     registeredMeshes[subMeshIndex] = meshIndex;
@@ -1884,30 +1927,104 @@ bool ResourceManager::RegisterMesh(
     return true;
 }
 
+const Mesh* ResourceManager::GetMesh(
+    const std::string& meshGUID,
+    std::size_t subMeshIndex) const
+{
+    if (!IsValidGUID(meshGUID))
+        return nullptr;
+
+    const auto it = meshRegistry.find(meshGUID);
+
+    if (it == meshRegistry.end())
+        return nullptr;
+
+    if (subMeshIndex >= it->second.size())
+        return nullptr;
+
+    const std::size_t meshIndex =
+        it->second[subMeshIndex];
+
+    if (meshIndex == InvalidMeshIndex ||
+        meshIndex >= meshes.size())
+    {
+        return nullptr;
+    }
+
+    return &meshes[meshIndex];
+}
+
 bool ResourceManager::LoadMeshFromLibrary(
     const std::string& meshGUID,
     std::size_t subMeshIndex,
     std::size_t& outputMeshIndex)
 {
-    auto it = meshRegistry.find(meshGUID);
+    outputMeshIndex = InvalidMeshIndex;
 
-    if (it != meshRegistry.end() &&
-        subMeshIndex < it->second.size() &&
-        it->second[subMeshIndex] < meshes.size())
+    if (!IsValidGUID(meshGUID))
     {
-        outputMeshIndex = it->second[subMeshIndex];
-        return true;
+        LOG("ERROR: Invalid mesh GUID: %s",
+            meshGUID.c_str());
+
+        return false;
     }
 
-    LOG(
-        "Mesh not registered. GUID: %s | Submesh: %zu",
-        meshGUID.c_str(),
-        subMeshIndex
-    );
+    // --------------------------------------------------------
+    // CARGAR EL MODELO SI TODAVÍA NO ESTÁ EN MEMORIA
+    // --------------------------------------------------------
 
-    return false;
+    auto registered = meshRegistry.find(meshGUID);
+
+    if (registered == meshRegistry.end())
+    {
+        if (!LoadModelFromLibrary(meshGUID, ""))
+        {
+            LOG(
+                "ERROR: Could not load model from Library: %s",
+                meshGUID.c_str()
+            );
+
+            return false;
+        }
+    }
+
+    // --------------------------------------------------------
+    // RESOLVER SUBMESH
+    // --------------------------------------------------------
+
+    registered = meshRegistry.find(meshGUID);
+
+    if (registered == meshRegistry.end() ||
+        subMeshIndex >= registered->second.size())
+    {
+        LOG(
+            "ERROR: Submesh not registered. GUID: %s | Submesh: %zu",
+            meshGUID.c_str(),
+            subMeshIndex
+        );
+
+        return false;
+    }
+
+    const std::size_t meshIndex =
+        registered->second[subMeshIndex];
+
+    if (meshIndex == InvalidMeshIndex ||
+        meshIndex >= meshes.size())
+    {
+        LOG(
+            "ERROR: Invalid registered mesh index. GUID: %s | Submesh: %zu",
+            meshGUID.c_str(),
+            subMeshIndex
+        );
+
+        return false;
+    }
+
+    outputMeshIndex = meshIndex;
+
+    return true;
 }
-
 
 bool ResourceManager::RegisterPrimitive(
     Mesh&& mesh,

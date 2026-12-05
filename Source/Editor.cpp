@@ -955,6 +955,18 @@ void Editor::DrawMainMenu()
                                 pendingReparentObject = nullptr;
                                 pendingReparentParent = nullptr;
 
+                                // ----------------------------------------------------
+                                // RESOLVER REFERENCIAS DE MESHES
+                                // ----------------------------------------------------
+
+                                if (!engine.scene->ResolveMeshReferences(
+                                    *engine.resourceManager))
+                                {
+                                    LOG(
+                                        "WARNING: Scene loaded, but some mesh references could not be resolved"
+                                    );
+                                }
+
                                 LOG("Scene loaded: %s",
                                     filePath.string().c_str());
                             }
@@ -2105,24 +2117,9 @@ void Editor::CreatePrimitive(const std::string& primitiveName)
     {
         LOG("ERROR: Could not register primitive: %s",
             primitiveName.c_str());
+
         return;
     }
-
-    // --------------------------------------------------------
-    // SUBIR MESH A GPU
-    // --------------------------------------------------------
-
-    const auto& meshes = engine.resourceManager->GetMeshes();
-
-    if (meshIndex >= meshes.size())
-    {
-        LOG("ERROR: Invalid primitive mesh index");
-        return;
-    }
-
-    MeshGPU gpuMesh = engine.render->UploadMesh(meshes[meshIndex]);
-
-    engine.render->modelMeshes.push_back(gpuMesh);
 
     // --------------------------------------------------------
     // CREAR GAMEOBJECT

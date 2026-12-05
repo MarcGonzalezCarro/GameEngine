@@ -15,6 +15,9 @@ void MeshRenderer::SetModelReference(
 {
     modelGUID = guid;
     subMeshIndex = index;
+
+    // El índice de memoria debe resolverse de nuevo.
+    meshIndex = InvalidIndex;
 }
 
 const std::string& MeshRenderer::GetModelGUID() const
@@ -86,11 +89,28 @@ bool MeshRenderer::Deserialize(const nlohmann::json& data)
         return false;
     }
 
+    const std::string newGUID =
+        data["MeshGUID"].get<std::string>();
+
     const std::uint64_t index =
         data["SubMeshIndex"].get<std::uint64_t>();
 
-    if (index >= std::numeric_limits<std::size_t>::max())
-        return false;
+    const std::uint64_t invalidIndex =
+        static_cast<std::uint64_t>(InvalidIndex);
+
+    // Un MeshRenderer sin mesh debe tener GUID vacío
+    // e índice InvalidIndex.
+    if (newGUID.empty())
+    {
+        if (index != invalidIndex)
+            return false;
+    }
+    else
+    {
+        // Si tiene GUID, necesita un índice válido.
+        if (index >= invalidIndex)
+            return false;
+    }
 
     if (!data.contains("TexturePath") ||
         !data["TexturePath"].is_string())
@@ -111,7 +131,7 @@ bool MeshRenderer::Deserialize(const nlohmann::json& data)
     if (!Component::Deserialize(data))
         return false;
 
-    modelGUID = data["MeshGUID"].get<std::string>();
+    modelGUID = newGUID;
     subMeshIndex = static_cast<std::size_t>(index);
 
     texturePath = data["TexturePath"].get<std::string>();
@@ -120,8 +140,12 @@ bool MeshRenderer::Deserialize(const nlohmann::json& data)
     showVertexNormals = data["ShowVertexNormals"].get<bool>();
     useCheckerboard = data["UseCheckerboard"].get<bool>();
 
+    // El índice runtime no se serializa.
+    // Debe resolverse después de cargar la escena.
+    meshIndex = InvalidIndex;
     return true;
 }
+
 void MeshRenderer::SetMeshIndex(std::size_t index)
 {
     meshIndex = index;

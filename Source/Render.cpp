@@ -331,59 +331,10 @@ bool Render::Start()
 {
     LOG("Render::Start");
 
-    auto& resourceManager =
-        *Engine::GetInstance().resourceManager;
-
-    auto scene = Engine::GetInstance().scene;
-
-    if (!scene)
-    {
-        LOG("ERROR: Scene is null");
-        return false;
-    }
-
-    // --------------------------------------------------------
-    // CARGAR MODELO DESDE LIBRARY
-    // --------------------------------------------------------
-
-    const std::string bakerHouseGUID =
-        "b8311929-33ce-4fb6-aa98-742ff349f826";
-
-    if (!resourceManager.LoadModelFromLibrary(
-        bakerHouseGUID,
-        "BakerHouse"))
-    {
-        LOG("ERROR: Failed to load BakerHouse from Library");
-        return false;
-    }
-
-    // --------------------------------------------------------
-    // OBTENER MESHES
-    // --------------------------------------------------------
-
-    const auto& meshes = resourceManager.GetMeshes();
-
-    if (meshes.empty())
-    {
-        LOG("ERROR: Model contains no meshes");
-        return false;
-    }
-
-    // --------------------------------------------------------
-    // SUBIR MESHES A GPU
-    // --------------------------------------------------------
+    // Los meshes se subirán a GPU cuando ResourceManager
+    // los tenga cargados y Render los necesite.
 
     modelMeshes.clear();
-
-    for (const Mesh& mesh : meshes)
-    {
-        modelMeshes.push_back(UploadMesh(mesh));
-    }
-
-    LOG(
-        "Uploaded %d meshes to GPU from Library",
-        static_cast<int>(modelMeshes.size())
-    );
 
     return true;
 }
@@ -1047,6 +998,41 @@ bool Render::Update(float dt)
 // Called after each loop iteration
 bool Render::PostUpdate()
 {
+    // ========================================================
+    // SINCRONIZAR MESHES CPU -> GPU
+    // ========================================================
+
+    auto& engine = Engine::GetInstance();
+
+    if (engine.resourceManager == nullptr)
+    {
+        LOG("ERROR: ResourceManager is null");
+        return false;
+    }
+
+    const std::vector<Mesh>& cpuMeshes =
+        engine.resourceManager->GetMeshes();
+
+    // Mantener los índices CPU y GPU alineados.
+    while (modelMeshes.size() < cpuMeshes.size())
+    {
+        const std::size_t meshIndex = modelMeshes.size();
+
+        MeshGPU gpuMesh = UploadMesh(cpuMeshes[meshIndex]);
+
+        modelMeshes.push_back(gpuMesh);
+
+        LOG(
+            "Mesh uploaded to GPU. CPU index: %zu | GPU index: %zu",
+            meshIndex,
+            modelMeshes.size() - 1
+        );
+    }
+
+    // ========================================================
+    // COMPROBAR CÁMARA
+    // ========================================================
+
     if (sceneCamera == nullptr)
         return true;
 

@@ -250,10 +250,14 @@ GameObject* GameObject::Duplicate(GameObject* newParent)
     return &duplicate;
 }
 
+
 void GameObject::CopyComponentsTo(GameObject& target)
 {
     for (const auto& component : components)
     {
+        if (!component)
+            continue;
+
         switch (component->GetType())
         {
         case ComponentType::Transform:
@@ -271,6 +275,7 @@ void GameObject::CopyComponentsTo(GameObject& target)
                 destination->SetPosition(source->GetPosition());
                 destination->SetRotation(source->GetRotation());
                 destination->SetScale(source->GetScale());
+                destination->SetActive(source->IsActive());
             }
 
             break;
@@ -287,7 +292,43 @@ void GameObject::CopyComponentsTo(GameObject& target)
             auto* destination =
                 static_cast<MeshRenderer*>(&newComponent);
 
+            // Referencia persistente al recurso.
+            destination->SetModelReference(
+                source->GetModelGUID(),
+                source->GetSubMeshIndex()
+            );
+
+            // Índice temporal: lo mantenemos de momento
+            // para no romper el renderizado actual.
             destination->SetMeshIndex(source->GetMeshIndex());
+
+            // Textura personalizada.
+            if (source->HasTextureOverride())
+            {
+                destination->SetTexturePath(
+                    source->GetTexturePath()
+                );
+            }
+            else
+            {
+                destination->ClearTextureOverride();
+            }
+
+            // Opciones de visualización.
+            destination->SetShowFaceNormals(
+                source->GetShowFaceNormals()
+            );
+
+            destination->SetShowVertexNormals(
+                source->GetShowVertexNormals()
+            );
+
+            destination->SetUseCheckerboard(
+                source->GetUseCheckerboard()
+            );
+
+            // Estado del componente.
+            destination->SetActive(source->IsActive());
 
             break;
         }
@@ -297,6 +338,7 @@ void GameObject::CopyComponentsTo(GameObject& target)
         }
     }
 }
+
 
 void GameObject::SetName(const std::string& newName)
 {
