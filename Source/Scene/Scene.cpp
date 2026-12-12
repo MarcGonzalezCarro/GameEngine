@@ -81,7 +81,8 @@ bool Scene::Update(float dt)
 {
     for (auto& object : rootObjects)
     {
-        object->Update();
+        if (object)
+            object->Update(dt);
     }
 
     return true;
@@ -581,4 +582,40 @@ bool Scene::ResolveMeshReferences(ResourceManager& resourceManager)
     }
 
     return allResolved;
+}
+
+bool Scene::BeginPlay()
+{
+    if (hasPlaySnapshot)
+        return false;
+
+    // Guardar toda la jerarquía antes de comenzar la simulación.
+    playSnapshot = Serialize();
+    hasPlaySnapshot = true;
+
+    LOG("Scene snapshot saved for Play Mode");
+
+    return true;
+}
+
+bool Scene::RestorePlayState()
+{
+    if (!hasPlaySnapshot)
+    {
+        LOG("ERROR: No Play Mode snapshot available");
+        return false;
+    }
+
+    if (!Deserialize(playSnapshot))
+    {
+        LOG("ERROR: Could not restore Play Mode snapshot");
+        return false;
+    }
+
+    playSnapshot.clear();
+    hasPlaySnapshot = false;
+
+    LOG("Scene restored from Play Mode snapshot");
+
+    return true;
 }

@@ -32,7 +32,7 @@ public:
 
     // Ciclo de vida
     virtual void Enable();
-    virtual void Update();
+    virtual void Update(float dt = 0.0f);
     virtual void Disable();
 
     // Activación
@@ -44,7 +44,7 @@ public:
     GameObject* GetOwner() const;
 
     // Actualización controlada
-    void Tick(bool ownerActive);
+    void Tick(float dt, bool ownerActive);
 
     virtual nlohmann::json Serialize() const;
     virtual bool Deserialize(const nlohmann::json& data);

@@ -33,7 +33,9 @@ Engine::Engine()
     input = std::make_shared<Input>();
     resourceManager = std::make_shared<ResourceManager>();
     render = std::make_shared<Render>();
+    #ifndef SUPERENGINE_GAME_MODE
     editor = std::make_shared<Editor>();
+    #endif
     scene = std::make_shared<Scene>();
     /*
     textures = std::make_shared<Textures>();
@@ -174,6 +176,12 @@ bool Engine::Start()
         }
     }
 
+#ifdef SUPERENGINE_GAME_MODE
+    if (!scene->BeginPlay())
+        return false;
+
+    timeManager.Start();
+#endif
 
     return result;
 }
@@ -277,15 +285,23 @@ bool Engine::CleanUp()
 
 void Engine::PrepareUpdate()
 {
-    
-    static uint64_t lastTime = SDL_GetTicks();
-    uint64_t currentTime = SDL_GetTicks();
+    static std::uint64_t lastTime = SDL_GetTicks();
 
-    dt = (currentTime - lastTime) / 1000.0f;
+    const std::uint64_t currentTime = SDL_GetTicks();
+
+    const float realDeltaTime =
+        static_cast<float>(currentTime - lastTime) / 1000.0f;
+
     lastTime = currentTime;
 
-    
-    if (dt > 0.1f) dt = 0.1f;
+    // Tiempo real limitado para evitar saltos en módulos como la cámara.
+    dt = realDeltaTime;
+
+    if (dt > 0.1f)
+        dt = 0.1f;
+
+    // El Time Manager conserva el delta real sin limitar.
+    timeManager.Update(realDeltaTime);
 }
 
 
@@ -329,21 +345,26 @@ bool Engine::PreUpdate()
 
 bool Engine::DoUpdate()
 {
-    bool result = true;
-
-
-    for (const auto& module : moduleList)
+    for (auto& module : moduleList)
     {
-        result = module->Update(dt);
-
-        if (!result)
+        // La Scene solo se actualiza cuando la simulación debe avanzar.
+        if (module == scene)
         {
-            break;
+            if (timeManager.ShouldUpdateGame())
+            {
+                if (!module->Update(timeManager.GetDeltaTime()))
+                    return false;
+            }
+
+            continue;
         }
+
+        // Los demás módulos siguen funcionando con tiempo real.
+        if (!module->Update(dt))
+            return false;
     }
 
-
-    return result;
+    return true;
 }
 
 
@@ -368,4 +389,81 @@ bool Engine::PostUpdate()
 
 
     return result;
+}
+
+bool Engine::StartPlay()
+{
+    if (timeManager.IsPlaying())
+    {
+        if (timeManager.IsPaused())
+            timeManager.Resume();
+
+        return true;
+    }
+
+    if (scene == nullptr)
+        return false;
+
+    if (!scene->BeginPlay())
+    {
+        LOG("ERROR: Could not start Play Mode");
+        return false;
+    }
+
+    timeManager.Start();
+
+    LOG("Play Mode started");
+
+    return true;
+}
+
+void Engine::PausePlay()
+{
+    timeManager.Pause();
+}
+
+void Engine::ResumePlay()
+{
+    timeManager.Resume();
+}
+
+bool Engine::StepPlay()
+{
+    if (!timeManager.IsPlaying())
+    {
+        if (!StartPlay())
+            return false;
+
+        timeManager.Pause();
+    }
+
+    timeManager.RequestStep();
+
+    return true;
+}
+
+bool Engine::StopPlay()
+{
+    if (!timeManager.IsPlaying())
+        return true;
+
+    if (scene == nullptr)
+        return false;
+
+    if (!scene->RestorePlayState())
+    {
+        LOG("ERROR: Could not restore scene after Play Mode");
+        return false;
+    }
+
+    if (resourceManager != nullptr)
+    {
+        scene->ResolveMeshReferences(*resourceManager);
+    }
+
+    timeManager.Stop();
+
+    LOG("Play Mode stopped. Scene restored.");
+
+    return true;
 }

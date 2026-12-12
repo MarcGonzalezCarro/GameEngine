@@ -100,18 +100,20 @@ GameObject& GameObject::CreateChild(
 // UPDATE HIERARCHY
 // ============================================================
 
-void GameObject::UpdateHierarchy(bool parentActive)
+void GameObject::UpdateHierarchy(float dt, bool parentActive)
 {
     const bool hierarchyActive = active && parentActive;
 
     for (auto& component : components)
     {
-        component->Tick(hierarchyActive);
+        if (component)
+            component->Tick(dt, hierarchyActive);
     }
 
     for (auto& child : children)
     {
-        child->UpdateHierarchy(hierarchyActive);
+        if (child)
+            child->UpdateHierarchy(dt, hierarchyActive);
     }
 }
 
@@ -119,9 +121,9 @@ void GameObject::UpdateHierarchy(bool parentActive)
 // UPDATE
 // ============================================================
 
-void GameObject::Update()
+void GameObject::Update(float dt)
 {
-    UpdateHierarchy(true);
+    UpdateHierarchy(dt, true);
 }
 
 // ============================================================

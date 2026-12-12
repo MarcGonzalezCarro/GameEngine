@@ -57,6 +57,9 @@ public:
     nlohmann::json Serialize() const;
     bool Deserialize(const nlohmann::json& data);
     bool ResolveMeshReferences(ResourceManager& resourceManager);
+
+    bool BeginPlay();
+    bool RestorePlayState();
 private:
 
     // Objetos raíz de la escena
@@ -69,5 +72,6 @@ private:
 
     void EnsureUniqueUIDs(GameObject* object);
 
-
+    nlohmann::json playSnapshot;
+    bool hasPlaySnapshot = false;
 };

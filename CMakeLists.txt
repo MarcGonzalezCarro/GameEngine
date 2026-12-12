@@ -3,6 +3,12 @@ cmake_minimum_required(VERSION 3.10)
 
 project(SuperEngine CXX)
 
+option(
+    SUPERENGINE_GAME_MODE
+    "Build without the editor"
+    OFF
+)
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -29,7 +35,7 @@ add_executable(SuperEngine
     Source/MeshSerializer.cpp
     Source/ModelImporter.cpp
     Source/TextureSerializer.cpp
-
+    Source/TimeManager.cpp
     Source/Scene/Scene.cpp
     Source/Scene/GameObject.cpp
     Source/Scene/Component.cpp
@@ -49,7 +55,7 @@ add_executable(SuperEngine
     Include/AssetDatabase.h
     Include/MeshSerializer.h
     Include/TextureSerializer.h
-    
+    Include/TimeManager.h
     Include/ModelImporter.h
     Include/Mesh.h
     Include/Scene/Scene.h
@@ -66,6 +72,12 @@ target_include_directories(SuperEngine PRIVATE
 target_compile_definitions(SuperEngine PRIVATE
     SUPERENGINE_PROJECT_ROOT="${CMAKE_CURRENT_SOURCE_DIR}"
 )
+if(SUPERENGINE_GAME_MODE)
+    target_compile_definitions(SuperEngine PRIVATE
+        SUPERENGINE_GAME_MODE=1
+    )
+endif()
+
 target_link_libraries(SuperEngine PRIVATE
     SDL3::SDL3
     glad::glad

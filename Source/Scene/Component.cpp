@@ -35,7 +35,7 @@ void Component::Enable()
 // UPDATE
 // ============================================================
 
-void Component::Update()
+void Component::Update(float dt)
 {
 }
 
@@ -88,7 +88,7 @@ GameObject* Component::GetOwner() const
 // Gestiona el ciclo de vida del componente
 // ============================================================
 
-void Component::Tick(bool ownerActive)
+void Component::Tick(float dt, bool ownerActive)
 {
     const bool shouldRun = active && ownerActive;
 
@@ -105,7 +105,7 @@ void Component::Tick(bool ownerActive)
 
     if (shouldRun)
     {
-        Update();
+        Update(dt);
     }
 }
 

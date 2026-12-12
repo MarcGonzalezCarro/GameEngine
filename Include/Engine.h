@@ -4,7 +4,7 @@
 #include <list>
 #include "Module.h"
 #include "Camera.h"
-
+#include "TimeManager.h"
 
 // Modules
 class Window;
@@ -91,6 +91,14 @@ public:
 
 	Camera editorCamera;
 
+	// Play Mode
+	bool StartPlay();
+	void PausePlay();
+	void ResumePlay();
+	bool StepPlay();
+	bool StopPlay();
+
+	TimeManager timeManager;
 private:
 	float dt;
 };

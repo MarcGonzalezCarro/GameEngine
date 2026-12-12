@@ -904,89 +904,6 @@ bool Render::PreUpdate()
 // Called each loop iteration
 bool Render::Update(float dt)
 {
-    // ========================================================
-    // BUSCAR EL GAMEOBJECT DE LA CASA
-    // ========================================================
-
-    auto scene = Engine::GetInstance().scene;
-
-    if (scene == nullptr)
-        return true;
-
-    GameObject* house = nullptr;
-
-    for (const auto& object : scene->GetRootObjects())
-    {
-        if (object->GetName() == "BakerHouse")
-        {
-            house = object.get();
-            break;
-        }
-    }
-
-    if (house == nullptr)
-        return true;
-
-    // ========================================================
-    // OBTENER EL TRANSFORM
-    // ========================================================
-
-    Component* component =
-        house->GetComponent(ComponentType::Transform);
-
-    if (component == nullptr)
-        return true;
-
-    Transform* transform =
-        static_cast<Transform*>(component);
-
-    // ========================================================
-    // LEER TECLADO
-    // ========================================================
-
-    const bool* keyboard = SDL_GetKeyboardState(nullptr);
-
-    // Velocidad de movimiento en unidades por segundo.
-    const float speed = 3.0f;
-
-    glm::vec3 movement(0.0f);
-
-    // Eje X
-    if (keyboard[SDL_SCANCODE_LEFT])
-        movement.x -= speed * dt;
-
-    if (keyboard[SDL_SCANCODE_RIGHT])
-        movement.x += speed * dt;
-
-    // Eje Z
-    if (keyboard[SDL_SCANCODE_UP])
-        movement.z -= speed * dt;
-
-    if (keyboard[SDL_SCANCODE_DOWN])
-        movement.z += speed * dt;
-
-    // Eje Y
-    if (keyboard[SDL_SCANCODE_PAGEUP])
-        movement.y += speed * dt;
-
-    if (keyboard[SDL_SCANCODE_PAGEDOWN])
-        movement.y -= speed * dt;
-
-    // ========================================================
-    // APLICAR MOVIMIENTO AL TRANSFORM
-    // ========================================================
-
-    if (movement.x != 0.0f ||
-        movement.y != 0.0f ||
-        movement.z != 0.0f)
-    {
-        glm::vec3 position = transform->GetPosition();
-
-        position += movement;
-
-        transform->SetPosition(position);
-    }
-
     return true;
 }
 
@@ -1224,7 +1141,33 @@ bool Render::PostUpdate()
     glBindVertexArray(0);
     glUseProgram(0);
 
+#ifdef SUPERENGINE_GAME_MODE
+
+    int windowWidth = 1;
+    int windowHeight = 1;
+
+    SDL_GetWindowSizeInPixels(
+        Engine::GetInstance().window->GetWindow(),
+        &windowWidth,
+        &windowHeight
+    );
+
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, sceneFBO);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+
+    glBlitFramebuffer(
+        0, 0,
+        sceneWidth, sceneHeight,
+        0, 0,
+        windowWidth, windowHeight,
+        GL_COLOR_BUFFER_BIT,
+        GL_LINEAR
+    );
+
+#endif
+
     UnbindSceneFramebuffer();
+
     return true;
 }
 

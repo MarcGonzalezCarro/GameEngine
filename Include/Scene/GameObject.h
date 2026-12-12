@@ -27,8 +27,8 @@ public:
     ~GameObject() = default;
 
     // Actualización
-    void Update();
-    void UpdateHierarchy(bool parentActive);
+    void Update(float dt = 0.0f);
+    void UpdateHierarchy(float dt, bool parentActive);
 
     // Creación
     Component& CreateComponent(ComponentType type);

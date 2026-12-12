@@ -57,6 +57,7 @@ private:
 
     void DrawHierarchy();
     void DrawHierarchyNode(GameObject& object);
+    void DrawTimeWindow();
     void DrawInspector();
     void DrawConsole();
     void DrawSceneWindow();
@@ -89,6 +90,8 @@ private:
 
     bool showConfiguration = false;
     bool showAbout = false;
+
+    bool showTime = false;
 
     static constexpr int FPS_HISTORY_SIZE = 120;
 

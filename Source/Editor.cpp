@@ -686,6 +686,9 @@ bool Editor::PostUpdate()
     if (showProject)
         DrawProjectWindow();
 
+    if (showTime)
+        DrawTimeWindow();
+
     ImGui::Render();
 
     ImGui_ImplOpenGL3_RenderDrawData(
@@ -764,6 +767,114 @@ void Editor::DrawMainMenu()
             ImGui::EndMenu();
         }
 
+        // ========================================================
+        // SIMULATION
+        // ========================================================
+
+        if (ImGui::BeginMenu("Simulation"))
+        {
+            auto& engine = Engine::GetInstance();
+            TimeManager& time = engine.timeManager;
+
+            const bool playing = time.IsPlaying();
+            const bool paused = time.IsPaused();
+
+            if (ImGui::MenuItem(
+                "Play",
+                nullptr,
+                false,
+                !playing))
+            {
+                if (!engine.StartPlay())
+                    AddConsoleLog("Could not start Play Mode");
+            }
+
+            if (ImGui::MenuItem(
+                "Pause",
+                nullptr,
+                false,
+                playing && !paused))
+            {
+                engine.PausePlay();
+            }
+
+            if (ImGui::MenuItem(
+                "Resume",
+                nullptr,
+                false,
+                playing && paused))
+            {
+                engine.ResumePlay();
+            }
+
+            if (ImGui::MenuItem(
+                "Play One Frame",
+                nullptr,
+                false,
+                !playing))
+            {
+                if (!engine.StepPlay())
+                    AddConsoleLog("Could not execute one frame");
+            }
+
+            if (ImGui::MenuItem(
+                "Step",
+                nullptr,
+                false,
+                playing))
+            {
+                if (!engine.StepPlay())
+                    AddConsoleLog("Could not execute step");
+            }
+
+            if (ImGui::MenuItem(
+                "Stop",
+                nullptr,
+                false,
+                playing))
+            {
+                // La restauración destruye los GameObjects actuales.
+                // Limpiar los punteros del editor antes de hacerlo.
+                selectedObject = nullptr;
+                pendingReparentObject = nullptr;
+                pendingReparentParent = nullptr;
+
+                if (!engine.StopPlay())
+                    AddConsoleLog("Could not stop Play Mode");
+            }
+
+            ImGui::Separator();
+
+            if (ImGui::MenuItem(
+                "Slower",
+                nullptr,
+                false,
+                playing))
+            {
+                time.SetTimeScale(
+                    time.GetTimeScale() * 0.5f
+                );
+            }
+
+            if (ImGui::MenuItem(
+                "Faster",
+                nullptr,
+                false,
+                playing))
+            {
+                time.SetTimeScale(
+                    time.GetTimeScale() * 2.0f
+                );
+            }
+
+            ImGui::Text(
+                "Time Scale: %.2fx",
+                time.GetTimeScale()
+            );
+
+            ImGui::EndMenu();
+        }
+
         // ====================================================
         // VIEW
         // ====================================================
@@ -779,6 +890,7 @@ void Editor::DrawMainMenu()
             ImGui::Separator();
 
             ImGui::MenuItem("Configuration", nullptr, &showConfiguration);
+            ImGui::MenuItem("Time", nullptr, &showTime);
             ImGui::MenuItem("About", nullptr, &showAbout);
 
             ImGui::EndMenu();
@@ -2655,4 +2767,75 @@ bool Editor::CleanUp()
     }
 
     return true;
+}
+
+void Editor::DrawTimeWindow()
+{
+    if (!showTime)
+        return;
+
+    ImGui::Begin("Time", &showTime);
+
+    auto& time = Engine::GetInstance().timeManager;
+
+    // Estado de la simulación.
+    if (!time.IsPlaying())
+        ImGui::Text("State: Stopped");
+    else if (time.IsPaused())
+        ImGui::Text("State: Paused");
+    else
+        ImGui::Text("State: Playing");
+
+    ImGui::Separator();
+
+    // Game Clock.
+    ImGui::Text("Game Clock");
+
+    ImGui::Text(
+        "Frame Count: %llu",
+        static_cast<unsigned long long>(
+            time.GetFrameCount()
+            )
+    );
+
+    ImGui::Text(
+        "Time: %.3f s",
+        time.GetTime()
+    );
+
+    ImGui::Text(
+        "Delta Time: %.4f s",
+        time.GetDeltaTime()
+    );
+
+    ImGui::Spacing();
+
+    float timeScale = time.GetTimeScale();
+
+    if (ImGui::SliderFloat(
+        "Time Scale",
+        &timeScale,
+        0.0f,
+        4.0f,
+        "%.2fx"))
+    {
+        time.SetTimeScale(timeScale);
+    }
+
+    ImGui::Separator();
+
+    // Real Time Clock.
+    ImGui::Text("Real Time Clock");
+
+    ImGui::Text(
+        "Real Time Since Startup: %.3f s",
+        time.GetRealTimeSinceStartup()
+    );
+
+    ImGui::Text(
+        "Real Time Delta Time: %.4f s",
+        time.GetRealDeltaTime()
+    );
+
+    ImGui::End();
 }
