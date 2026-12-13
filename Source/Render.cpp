@@ -17,6 +17,120 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
+#include "Components/CameraComponent.h"
+#include "Scene/AABB.h"
+
+#include <array>
+#include <functional>
+#include <cmath>
+#include <algorithm>
+#include <vector>
+namespace
+{
+    struct FrustumPlane
+    {
+        glm::vec3 normal;
+        float distance;
+    };
+
+    using Frustum = std::array<FrustumPlane, 6>;
+
+    Frustum ExtractFrustum(const glm::mat4& viewProjection)
+    {
+        // GLM utiliza matrices column-major.
+        const glm::vec4 row0(
+            viewProjection[0][0],
+            viewProjection[1][0],
+            viewProjection[2][0],
+            viewProjection[3][0]
+        );
+
+        const glm::vec4 row1(
+            viewProjection[0][1],
+            viewProjection[1][1],
+            viewProjection[2][1],
+            viewProjection[3][1]
+        );
+
+        const glm::vec4 row2(
+            viewProjection[0][2],
+            viewProjection[1][2],
+            viewProjection[2][2],
+            viewProjection[3][2]
+        );
+
+        const glm::vec4 row3(
+            viewProjection[0][3],
+            viewProjection[1][3],
+            viewProjection[2][3],
+            viewProjection[3][3]
+        );
+
+        const std::array<glm::vec4, 6> rawPlanes = {
+            row3 + row0, // Left
+            row3 - row0, // Right
+            row3 + row1, // Bottom
+            row3 - row1, // Top
+            row3 + row2, // Near
+            row3 - row2  // Far
+        };
+
+        Frustum frustum;
+
+        for (std::size_t i = 0; i < rawPlanes.size(); ++i)
+        {
+            const glm::vec3 normal(rawPlanes[i]);
+
+            const float length = glm::length(normal);
+
+            if (length <= 0.000001f)
+            {
+                frustum[i].normal = glm::vec3(0.0f);
+                frustum[i].distance = 0.0f;
+                continue;
+            }
+
+            frustum[i].normal = normal / length;
+            frustum[i].distance = rawPlanes[i].w / length;
+        }
+
+        return frustum;
+    }
+
+    bool IsAABBOutsideFrustum(
+        const AABB& bounds,
+        const Frustum& frustum)
+    {
+        if (!bounds.valid)
+            return false;
+
+        const auto corners = bounds.GetCorners();
+
+        for (const FrustumPlane& plane : frustum)
+        {
+            bool allOutside = true;
+
+            for (const glm::vec3& corner : corners)
+            {
+                const float distance =
+                    glm::dot(plane.normal, corner) +
+                    plane.distance;
+
+                if (distance >= 0.0f)
+                {
+                    allOutside = false;
+                    break;
+                }
+            }
+
+            if (allOutside)
+                return true;
+        }
+
+        return false;
+    }
+}
+
 #ifdef _DEBUG
 static void __stdcall OpenGLErrorFunction(GLenum source, GLenum type, GLuint id, GLenum severity, GLsizei length, const GLchar* message, const void* userParam)
 {
@@ -296,6 +410,89 @@ bool Render::Awake()
         LOG("Failed to link grid shader");
         return false;
     }
+
+    // ========================================================
+// DEBUG SHADER
+// ========================================================
+
+    std::string debugVertexSource =
+        LoadShaderSource("Assets/Shaders/debug.vert");
+
+    std::string debugFragmentSource =
+        LoadShaderSource("Assets/Shaders/debug.frag");
+
+    // --------------------------------------------------------
+    // Compilar Vertex Shader
+    // --------------------------------------------------------
+
+    GLuint debugVertexShader = CompileShader(
+        GL_VERTEX_SHADER,
+        debugVertexSource.c_str()
+    );
+
+    // --------------------------------------------------------
+    // Compilar Fragment Shader
+    // --------------------------------------------------------
+
+    GLuint debugFragmentShader = CompileShader(
+        GL_FRAGMENT_SHADER,
+        debugFragmentSource.c_str()
+    );
+
+    if (debugVertexShader == 0 || debugFragmentShader == 0)
+    {
+        LOG("Failed to compile debug shaders");
+
+        if (debugVertexShader != 0)
+            glDeleteShader(debugVertexShader);
+
+        if (debugFragmentShader != 0)
+            glDeleteShader(debugFragmentShader);
+
+        return false;
+    }
+
+    // --------------------------------------------------------
+    // Crear Shader Program
+    // --------------------------------------------------------
+
+    debugShaderProgram = glCreateProgram();
+
+    glAttachShader(debugShaderProgram, debugVertexShader);
+    glAttachShader(debugShaderProgram, debugFragmentShader);
+
+    glLinkProgram(debugShaderProgram);
+
+    // --------------------------------------------------------
+    // Comprobar Link
+    // --------------------------------------------------------
+
+    GLint debugSuccess = GL_FALSE;
+
+    glGetProgramiv(
+        debugShaderProgram,
+        GL_LINK_STATUS,
+        &debugSuccess
+    );
+
+    // --------------------------------------------------------
+    // Liberar shaders
+    // --------------------------------------------------------
+
+    glDeleteShader(debugVertexShader);
+    glDeleteShader(debugFragmentShader);
+
+    if (debugSuccess == GL_FALSE)
+    {
+        LOG("Failed to link debug shader");
+
+        glDeleteProgram(debugShaderProgram);
+        debugShaderProgram = 0;
+
+        return false;
+    }
+
+    LOG("Debug shader initialized successfully");
 
     CreateGrid();
     CreateCheckerboardTexture();
@@ -946,31 +1143,164 @@ bool Render::PostUpdate()
         );
     }
 
-    // ========================================================
-    // COMPROBAR CÁMARA
-    // ========================================================
-
-    if (sceneCamera == nullptr)
-        return true;
-
     BindSceneFramebuffer();
 
     // ========================================================
-    // CÁMARA
+    // SELECCIONAR CÁMARA ACTIVA
     // ========================================================
 
-    const glm::mat4 view =
-        sceneCamera->GetViewMatrix();
+    CameraComponent* activeCamera = nullptr;
+    std::vector<CameraComponent*> sceneCameras;
 
-    const glm::mat4 projection =
-        sceneCamera->GetProjectionMatrix();
+    auto scene = engine.scene;
+
+#ifdef SUPERENGINE_GAME_MODE
+    const bool useSceneCamera = true;
+#else
+    const bool useSceneCamera = engine.timeManager.IsPlaying();
+#endif
+
+    if (scene != nullptr)
+    {
+        std::function<void(GameObject&)> FindCameras;
+
+        FindCameras = [&](GameObject& object)
+            {
+                if (!object.IsActive())
+                    return;
+
+                for (const auto& component : object.GetComponents())
+                {
+                    if (!component ||
+                        component->GetType() != ComponentType::Camera ||
+                        !component->IsActive())
+                    {
+                        continue;
+                    }
+
+                    auto* camera =
+                        static_cast<CameraComponent*>(component.get());
+
+                    sceneCameras.push_back(camera);
+
+                    if (activeCamera == nullptr)
+                        activeCamera = camera;
+                }
+
+                for (const auto& child : object.GetChildren())
+                {
+                    if (child)
+                        FindCameras(*child);
+                }
+            };
+
+        for (const auto& root : scene->GetRootObjects())
+        {
+            if (root)
+                FindCameras(*root);
+        }
+    }
+
+    // ========================================================
+    // OBTENER VIEW Y PROJECTION
+    // ========================================================
+
+
+    glm::mat4 view(1.0f);
+    glm::mat4 projection(1.0f);
+
+    const float aspectRatio =
+        static_cast<float>(sceneWidth) /
+        static_cast<float>((std::max)(sceneHeight, 1));
+
+    bool frustumCullingEnabled = false;
+
+    const bool useSceneCameraForRendering =
+        useSceneCamera && activeCamera != nullptr;
+
+    if (useSceneCameraForRendering)
+    {
+        view = activeCamera->GetViewMatrix();
+        projection = activeCamera->GetProjectionMatrix();
+
+        frustumCullingEnabled =
+            activeCamera->IsFrustumCullingEnabled();
+    }
+    else if (sceneCamera != nullptr)
+    {
+        view = sceneCamera->GetViewMatrix();
+        projection = sceneCamera->GetProjectionMatrix();
+    }
+    else if (activeCamera != nullptr)
+    {
+        // Fallback si no hay cámara libre del editor.
+        activeCamera->SetAspectRatio(aspectRatio);
+
+        view = activeCamera->GetViewMatrix();
+        projection = activeCamera->GetProjectionMatrix();
+    }
+    else
+    {
+        LOG("WARNING: No active camera available");
+        return true;
+    }
+
+    // Actualizar el aspect ratio de todas las cámaras.
+    for (CameraComponent* camera : sceneCameras)
+    {
+        camera->SetAspectRatio(aspectRatio);
+    }
+
+    BindSceneFramebuffer();
+
+    // Frustum de renderizado: solo se utiliza para descartar
+    // objetos cuando estamos usando la cámara de escena.
+    Frustum renderFrustum;
+
+    if (frustumCullingEnabled)
+        renderFrustum = ExtractFrustum(projection * view);
+
+    std::vector<Frustum> debugFrustums;
+
+    bool showAABBs = false;
+
+    // Las visualizaciones de depuración solo existen en edición.
+    if (!useSceneCamera)
+    {
+        for (CameraComponent* camera : sceneCameras)
+        {
+            if (camera == nullptr)
+                continue;
+
+            debugFrustums.push_back(
+                ExtractFrustum(
+                    camera->GetProjectionMatrix() *
+                    camera->GetViewMatrix()
+                )
+            );
+
+            if (camera->GetShowAABBs())
+                showAABBs = true;
+        }
+    }
+
 
     // ========================================================
     // GRID
     // ========================================================
 
-    DrawGrid(*sceneCamera);
+    DrawGrid(view, projection);
 
+    if (activeCamera != nullptr &&
+        activeCamera->GetShowFrustum())
+    {
+        const glm::mat4 cameraView =
+            activeCamera->GetViewMatrix();
+
+        const glm::mat4 cameraProjection =
+            activeCamera->GetProjectionMatrix();
+
+    }
     // ========================================================
     // SHADER DEL MODELO
     // ========================================================
@@ -996,15 +1326,37 @@ bool Render::PostUpdate()
     // ESCENA
     // ========================================================
 
-    auto scene = Engine::GetInstance().scene;
-
     if (scene)
     {
+        std::vector<const AABB*> debugAABBs;
         // Lambda recursiva para dibujar cada GameObject
         std::function<void(GameObject&)> DrawGameObject;
 
         DrawGameObject = [&](GameObject& object)
             {
+                if (!object.IsActive())
+                    return;
+
+                // ------------------------------------------------
+                // RECOGER AABB PARA DEBUG (SOLO EDICIÓN)
+                // ------------------------------------------------
+
+                if (!useSceneCamera &&
+                    showAABBs &&
+                    object.GetWorldAABB().valid)
+                {
+                    debugAABBs.push_back(&object.GetWorldAABB());
+                }
+                // ------------------------------------------------
+                // FRUSTUM CULLING
+                // ------------------------------------------------
+
+                if (frustumCullingEnabled &&
+                    IsAABBOutsideFrustum(object.GetWorldAABB(), renderFrustum))
+                {
+                    return;
+                }
+
                 // ------------------------------------------------
                 // Obtener Transform
                 // ------------------------------------------------
@@ -1032,7 +1384,8 @@ bool Render::PostUpdate()
                     const std::size_t index =
                         meshRenderer->GetMeshIndex();
 
-                    if (meshRenderer->HasMesh() &&
+                    if (meshRenderer->IsActive() &&
+                        meshRenderer->HasMesh() &&
                         index < modelMeshes.size())
                     {
                         const MeshGPU& gpuMesh = modelMeshes[index];
@@ -1130,6 +1483,75 @@ bool Render::PostUpdate()
         for (const auto& object : scene->GetRootObjects())
         {
             DrawGameObject(*object);
+        }
+
+        // ========================================================
+        // DEBUG VISUALIZATION (EDITOR ONLY)
+        // ========================================================
+
+        if (!useSceneCamera)
+        {
+            // Dibujar los elementos de debug por encima de la geometría.
+            const GLboolean depthTestEnabled =
+                glIsEnabled(GL_DEPTH_TEST);
+
+            glDisable(GL_DEPTH_TEST);
+
+            // ----------------------------------------------------
+            // AABBs
+            // ----------------------------------------------------
+
+            for (const AABB* bounds : debugAABBs)
+            {
+                bool insideAnyFrustum = false;
+
+                for (const Frustum& frustum : debugFrustums)
+                {
+                    if (!IsAABBOutsideFrustum(*bounds, frustum))
+                    {
+                        insideAnyFrustum = true;
+                        break;
+                    }
+                }
+
+                const glm::vec4 color = debugFrustums.empty()
+                    ? glm::vec4(1.0f, 0.8f, 0.2f, 1.0f)
+                    : insideAnyFrustum
+                    ? glm::vec4(0.15f, 1.0f, 0.25f, 1.0f)
+                    : glm::vec4(1.0f, 0.15f, 0.15f, 1.0f);
+
+                DrawAABB(
+                    *bounds,
+                    projection * view,
+                    color
+                );
+            }
+
+            // ----------------------------------------------------
+            // FRUSTUMS DE TODAS LAS CÁMARAS
+            // ----------------------------------------------------
+
+            for (CameraComponent* camera : sceneCameras)
+            {
+                if (camera == nullptr)
+                    continue;
+
+                const glm::mat4 cameraView =
+                    camera->GetViewMatrix();
+
+                const glm::mat4 cameraProjection =
+                    camera->GetProjectionMatrix();
+
+                DrawFrustum(
+                    *activeCamera,
+                    aspectRatio,
+                    projection* view
+                );
+            }
+
+            // Restaurar estado de profundidad.
+            if (depthTestEnabled)
+                glEnable(GL_DEPTH_TEST);
         }
     }
 
@@ -1300,6 +1722,11 @@ bool Render::CleanUp()
         gridShaderProgram = 0;
     }
 
+    if (debugShaderProgram != 0)
+    {
+        glDeleteProgram(debugShaderProgram);
+        debugShaderProgram = 0;
+    }
     // --------------------------------------------------------
     // Liberar Shader Program
     // --------------------------------------------------------
@@ -1384,6 +1811,18 @@ bool Render::CleanUp()
 
     textureOverrides.clear();
 
+    if (aabbVBO != 0)
+    {
+        glDeleteBuffers(1, &aabbVBO);
+        aabbVBO = 0;
+    }
+
+    if (aabbVAO != 0)
+    {
+        glDeleteVertexArrays(1, &aabbVAO);
+        aabbVAO = 0;
+    }
+
     return ret;
 }
 
@@ -1444,19 +1883,20 @@ void Render::CreateGrid()
 
 void Render::DrawGrid(const Camera& camera)
 {
+    DrawGrid(
+        camera.GetViewMatrix(),
+        camera.GetProjectionMatrix()
+    );
+}
+
+void Render::DrawGrid(
+    const glm::mat4& view,
+    const glm::mat4& projection)
+{
     glUseProgram(gridShaderProgram);
 
-    const glm::mat4 view =
-        camera.GetViewMatrix();
-
-    const glm::mat4 projection =
-        camera.GetProjectionMatrix();
-
-    const glm::mat4 model =
-        glm::mat4(1.0f);
-
     const glm::mat4 mvp =
-        projection * view * model;
+        projection * view;
 
     const GLint mvpLoc =
         glGetUniformLocation(gridShaderProgram, "mvp");
@@ -1950,6 +2390,278 @@ void Render::SetCamera(const Camera* camera)
 {
     sceneCamera = camera;
 }
+
+
+
+void Render::DrawAABB(
+    const AABB& bounds,
+    const glm::mat4& viewProjection,
+    const glm::vec4& color)
+{
+    if (!bounds.valid || debugShaderProgram == 0)
+        return;
+
+    if (aabbVAO == 0 || aabbVBO == 0)
+    {
+        glGenVertexArrays(1, &aabbVAO);
+        glGenBuffers(1, &aabbVBO);
+
+        glBindVertexArray(aabbVAO);
+        glBindBuffer(GL_ARRAY_BUFFER, aabbVBO);
+
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(
+            0, 3, GL_FLOAT, GL_FALSE,
+            5 * sizeof(float), nullptr
+        );
+
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(
+            1, 2, GL_FLOAT, GL_FALSE,
+            5 * sizeof(float),
+            reinterpret_cast<void*>(3 * sizeof(float))
+        );
+
+        glBindVertexArray(0);
+    }
+
+    const std::array<glm::vec3, 8> corners = {
+        glm::vec3(bounds.min.x, bounds.min.y, bounds.min.z),
+        glm::vec3(bounds.max.x, bounds.min.y, bounds.min.z),
+        glm::vec3(bounds.max.x, bounds.max.y, bounds.min.z),
+        glm::vec3(bounds.min.x, bounds.max.y, bounds.min.z),
+
+        glm::vec3(bounds.min.x, bounds.min.y, bounds.max.z),
+        glm::vec3(bounds.max.x, bounds.min.y, bounds.max.z),
+        glm::vec3(bounds.max.x, bounds.max.y, bounds.max.z),
+        glm::vec3(bounds.min.x, bounds.max.y, bounds.max.z)
+    };
+
+    static const unsigned int edges[] = {
+        0, 1, 1, 2, 2, 3, 3, 0,
+        4, 5, 5, 6, 6, 7, 7, 4,
+        0, 4, 1, 5, 2, 6, 3, 7
+    };
+
+    std::vector<float> vertices;
+    vertices.reserve(24 * 5);
+
+    for (unsigned int index : edges)
+    {
+        const glm::vec3& p = corners[index];
+
+        vertices.insert(vertices.end(), {
+            p.x, p.y, p.z,
+            0.0f, 0.0f
+            });
+    }
+
+    // Utilizar el shader de debug.
+    glUseProgram(debugShaderProgram);
+
+    const GLint mvpLoc =
+        glGetUniformLocation(debugShaderProgram, "mvp");
+
+    const GLint colorLoc =
+        glGetUniformLocation(debugShaderProgram, "debugColor");
+
+    glUniformMatrix4fv(
+        mvpLoc, 1, GL_FALSE,
+        glm::value_ptr(viewProjection)
+    );
+
+    glUniform4fv(
+        colorLoc, 1,
+        glm::value_ptr(color)
+    );
+
+    glBindVertexArray(aabbVAO);
+    glBindBuffer(GL_ARRAY_BUFFER, aabbVBO);
+
+    glBufferData(
+        GL_ARRAY_BUFFER,
+        vertices.size() * sizeof(float),
+        vertices.data(),
+        GL_DYNAMIC_DRAW
+    );
+
+    glDrawArrays(GL_LINES, 0, 24);
+
+    glBindVertexArray(0);
+}
+
+
+
+
+void Render::DrawFrustum(
+    const CameraComponent& camera,
+    float aspectRatio,
+    const glm::mat4& viewProjection)
+{
+    if (aspectRatio <= 0.0f || debugShaderProgram == 0)
+        return;
+
+    if (aabbVAO == 0 || aabbVBO == 0)
+    {
+        glGenVertexArrays(1, &aabbVAO);
+        glGenBuffers(1, &aabbVBO);
+
+        glBindVertexArray(aabbVAO);
+        glBindBuffer(GL_ARRAY_BUFFER, aabbVBO);
+
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(
+            0, 3, GL_FLOAT, GL_FALSE,
+            5 * sizeof(float), nullptr
+        );
+
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(
+            1, 2, GL_FLOAT, GL_FALSE,
+            5 * sizeof(float),
+            reinterpret_cast<void*>(3 * sizeof(float))
+        );
+
+        glBindVertexArray(0);
+    }
+
+    const glm::vec3 position = camera.GetWorldPosition();
+    const glm::vec3 front = camera.GetWorldFront();
+
+    glm::vec3 right = glm::cross(
+        camera.GetWorldUp(),
+        front
+    );
+
+    if (glm::length(right) < 0.0001f)
+        return;
+
+    right = glm::normalize(right);
+
+    const glm::vec3 up = glm::normalize(
+        glm::cross(front, right)
+    );
+
+    const float nearPlane = camera.GetNearPlane();
+    const float farPlane = camera.GetFarPlane();
+
+    const float horizontalRadians =
+        glm::radians(camera.GetHorizontalFOV());
+
+    const float verticalRadians =
+        2.0f * std::atan(
+            std::tan(horizontalRadians * 0.5f) /
+            aspectRatio
+        );
+
+    const float tanHorizontal =
+        std::tan(horizontalRadians * 0.5f);
+
+    const float tanVertical =
+        std::tan(verticalRadians * 0.5f);
+
+    auto GetPlaneCorners =
+        [&](float distance, std::array<glm::vec3, 4>& corners)
+        {
+            const glm::vec3 center =
+                position + front * distance;
+
+            const float halfWidth =
+                tanHorizontal * distance;
+
+            const float halfHeight =
+                tanVertical * distance;
+
+            corners[0] = center - right * halfWidth + up * halfHeight;
+            corners[1] = center + right * halfWidth + up * halfHeight;
+            corners[2] = center + right * halfWidth - up * halfHeight;
+            corners[3] = center - right * halfWidth - up * halfHeight;
+        };
+
+    std::array<glm::vec3, 4> nearCorners;
+    std::array<glm::vec3, 4> farCorners;
+
+    GetPlaneCorners(nearPlane, nearCorners);
+    GetPlaneCorners(farPlane, farCorners);
+
+    const std::array<glm::vec3, 8> corners = {
+        nearCorners[0], nearCorners[1],
+        nearCorners[2], nearCorners[3],
+        farCorners[0], farCorners[1],
+        farCorners[2], farCorners[3]
+    };
+
+    static const unsigned int edges[] = {
+        0, 1, 1, 2, 2, 3, 3, 0,
+        4, 5, 5, 6, 6, 7, 7, 4,
+        0, 4, 1, 5, 2, 6, 3, 7
+    };
+
+    std::vector<float> vertices;
+    vertices.reserve(24 * 5);
+
+    for (unsigned int index : edges)
+    {
+        const glm::vec3& p = corners[index];
+
+        vertices.insert(vertices.end(), {
+            p.x, p.y, p.z,
+            0.0f, 0.0f
+            });
+    }
+
+    glUseProgram(debugShaderProgram);
+
+    const GLint mvpLoc =
+        glGetUniformLocation(debugShaderProgram, "mvp");
+
+    const GLint colorLoc =
+        glGetUniformLocation(debugShaderProgram, "debugColor");
+
+    glUniformMatrix4fv(
+        mvpLoc, 1, GL_FALSE,
+        glm::value_ptr(viewProjection)
+    );
+
+    const glm::vec4 edgeColor(0.1f, 0.9f, 1.0f, 1.0f);
+
+    glUniform4fv(
+        colorLoc, 1,
+        glm::value_ptr(edgeColor)
+    );
+
+    const GLboolean depthTestEnabled = glIsEnabled(GL_DEPTH_TEST);
+
+    GLboolean depthMask;
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMask);
+
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+
+    glBindVertexArray(aabbVAO);
+    glBindBuffer(GL_ARRAY_BUFFER, aabbVBO);
+
+    glBufferData(
+        GL_ARRAY_BUFFER,
+        vertices.size() * sizeof(float),
+        vertices.data(),
+        GL_DYNAMIC_DRAW
+    );
+
+    glDrawArrays(GL_LINES, 0, 24);
+
+    glBindVertexArray(0);
+
+    glDepthMask(depthMask);
+
+    if (depthTestEnabled)
+        glEnable(GL_DEPTH_TEST);
+    else
+        glDisable(GL_DEPTH_TEST);
+}
+
+
+
 //Framebuffers para el imgui
 //Utilizar stack/LIFO para gameObjects (DFS)
 //Memoria cache lifo, mirar

@@ -1,5 +1,5 @@
 #include "Editor.h"
-
+#include "Components/CameraComponent.h"
 #include "Engine.h"
 #include "Scene/Scene.h"
 #include "Scene/GameObject.h"
@@ -2287,6 +2287,94 @@ void Editor::DrawInspector()
 
             ImGui::Separator();
         }
+    }
+
+    // ========================================================
+    // CAMERA COMPONENT
+    // ========================================================
+
+    if (ImGui::Button("Add Camera Component"))
+    {
+        selectedObject->CreateComponent(ComponentType::Camera);
+    }
+
+    int cameraIndex = 0;
+
+    for (const auto& component : selectedObject->GetComponents())
+    {
+        if (!component ||
+            component->GetType() != ComponentType::Camera)
+        {
+            continue;
+        }
+
+        auto* camera =
+            static_cast<CameraComponent*>(component.get());
+
+        ImGui::PushID(cameraIndex++);
+
+        if (ImGui::CollapsingHeader("Camera"))
+        {
+            float horizontalFOV = camera->GetHorizontalFOV();
+
+            if (ImGui::DragFloat(
+                "Horizontal FOV",
+                &horizontalFOV,
+                0.5f,
+                1.0f,
+                179.0f))
+            {
+                camera->SetHorizontalFOV(horizontalFOV);
+            }
+
+            float nearPlane = camera->GetNearPlane();
+
+            if (ImGui::DragFloat(
+                "Near Plane",
+                &nearPlane,
+                0.01f,
+                0.001f,
+                camera->GetFarPlane() - 0.001f))
+            {
+                camera->SetNearPlane(nearPlane);
+            }
+
+            float farPlane = camera->GetFarPlane();
+
+            if (ImGui::DragFloat(
+                "Far Plane",
+                &farPlane,
+                1.0f,
+                camera->GetNearPlane() + 0.001f,
+                100000.0f))
+            {
+                camera->SetFarPlane(farPlane);
+            }
+
+            bool culling = camera->IsFrustumCullingEnabled();
+
+            if (ImGui::Checkbox(
+                "Frustum Culling",
+                &culling))
+            {
+                camera->SetFrustumCullingEnabled(culling);
+            }
+
+            ImGui::Separator();
+
+            ImGui::Text("Debug Visualization");
+
+            bool showAABBs = camera->GetShowAABBs();
+
+            if (ImGui::Checkbox("Show AABBs", &showAABBs))
+            {
+                camera->SetShowAABBs(showAABBs);
+            }
+
+            ImGui::TextDisabled("Camera direction: +Z");
+        }
+
+        ImGui::PopID();
     }
 
     // ========================================================

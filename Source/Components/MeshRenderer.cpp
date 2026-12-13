@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <limits>
+#include <cmath>
 
 MeshRenderer::MeshRenderer(GameObject* owner)
     : Component(owner, ComponentType::MeshRenderer)
@@ -72,7 +73,19 @@ nlohmann::json MeshRenderer::Serialize() const
     data["ShowFaceNormals"] = showFaceNormals;
     data["ShowVertexNormals"] = showVertexNormals;
     data["UseCheckerboard"] = useCheckerboard;
-
+    data["LocalBounds"] = {
+    { "Valid", localBounds.valid },
+    { "Min", {
+        localBounds.min.x,
+        localBounds.min.y,
+        localBounds.min.z
+    }},
+    { "Max", {
+        localBounds.max.x,
+        localBounds.max.y,
+        localBounds.max.z
+    }}
+    };
     return data;
 }
 
@@ -87,6 +100,68 @@ bool MeshRenderer::Deserialize(const nlohmann::json& data)
         !data["SubMeshIndex"].is_number_unsigned())
     {
         return false;
+    }
+    if (data.contains("LocalBounds"))
+    {
+        const auto& boundsData = data["LocalBounds"];
+
+        if (!boundsData.is_object() ||
+            !boundsData.contains("Valid") ||
+            !boundsData["Valid"].is_boolean())
+        {
+            return false;
+        }
+
+        AABB loadedBounds;
+
+        if (boundsData["Valid"].get<bool>())
+        {
+            if (!boundsData.contains("Min") ||
+                !boundsData["Min"].is_array() ||
+                boundsData["Min"].size() != 3 ||
+                !boundsData.contains("Max") ||
+                !boundsData["Max"].is_array() ||
+                boundsData["Max"].size() != 3)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < 3; ++i)
+            {
+                if (!boundsData["Min"][i].is_number() ||
+                    !boundsData["Max"][i].is_number())
+                {
+                    return false;
+                }
+            }
+
+            loadedBounds.min = glm::vec3(
+                boundsData["Min"][0].get<float>(),
+                boundsData["Min"][1].get<float>(),
+                boundsData["Min"][2].get<float>()
+            );
+
+            loadedBounds.max = glm::vec3(
+                boundsData["Max"][0].get<float>(),
+                boundsData["Max"][1].get<float>(),
+                boundsData["Max"][2].get<float>()
+            );
+
+            if (!std::isfinite(loadedBounds.min.x) ||
+                !std::isfinite(loadedBounds.min.y) ||
+                !std::isfinite(loadedBounds.min.z) ||
+                !std::isfinite(loadedBounds.max.x) ||
+                !std::isfinite(loadedBounds.max.y) ||
+                !std::isfinite(loadedBounds.max.z) ||
+                glm::any(glm::greaterThan(loadedBounds.min, loadedBounds.max)))
+            {
+                return false;
+            }
+
+            loadedBounds.valid = true;
+        }
+
+        localBounds = loadedBounds;
     }
 
     const std::string newGUID =
@@ -154,4 +229,14 @@ void MeshRenderer::SetMeshIndex(std::size_t index)
 std::size_t MeshRenderer::GetMeshIndex() const
 {
     return meshIndex;
+}
+
+void MeshRenderer::SetLocalBounds(const AABB& bounds)
+{
+    localBounds = bounds;
+}
+
+const AABB& MeshRenderer::GetLocalBounds() const
+{
+    return localBounds;
 }

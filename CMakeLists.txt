@@ -42,6 +42,8 @@ add_executable(SuperEngine
     Source/Components/Transform.cpp
     Source/Components/MeshRenderer.cpp
     Source/Components/TextureComponent.cpp
+    Source/Components/CameraComponent.cpp
+
 
     Include/Engine.h
     Include/Input.h
@@ -61,9 +63,12 @@ add_executable(SuperEngine
     Include/Scene/Scene.h
     Include/Scene/GameObject.h
     Include/Scene/Component.h
+    Include/Scene/AABB.h
     Include/Components/Transform.h
     Include/Components/MeshRenderer.h
     Include/Components/TextureComponent.h
+    Include/Components/CameraComponent.h
+
 )
 
 target_include_directories(SuperEngine PRIVATE

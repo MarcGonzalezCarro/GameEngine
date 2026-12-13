@@ -6,6 +6,7 @@
 #include <memory>
 
 #include "Scene/Component.h"
+#include "Scene/AABB.h"
 
 class Transform;
 class MeshRenderer;
@@ -68,6 +69,9 @@ public:
     const std::string& GetUID() const;
     bool SetUID(const std::string& newUID);
 
+    const AABB& GetWorldAABB() const;
+    void UpdateWorldAABB();
+
 private:
 
     friend class Scene;
@@ -89,4 +93,5 @@ private:
     bool Deserialize(const nlohmann::json& data);
 
     std::string uid;
+    AABB worldAABB;
 };

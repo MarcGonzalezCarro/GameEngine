@@ -6,6 +6,7 @@
 #include <SDL3/SDL.h>
 #include <glad/glad.h>
 #include <unordered_map>
+#include "Scene/AABB.h"
 
 #include <glm/glm.hpp>
 #include <fstream>
@@ -14,6 +15,7 @@
 #include <vector>
 
 class Camera;
+class CameraComponent;
 
 // ============================================================
 // MESH GPU
@@ -135,7 +137,7 @@ private:
     GLuint gridVAO = 0;
     GLuint gridVBO = 0;
     GLuint gridShaderProgram = 0;
-
+    GLuint debugShaderProgram = 0;
     GLsizei gridVertexCount = 0;
 
 
@@ -149,7 +151,21 @@ private:
     );
 
     void DrawGrid();
+    void DrawGrid(
+        const glm::mat4& view,
+        const glm::mat4& projection
+    );
+    void DrawAABB(
+        const AABB& bounds,
+        const glm::mat4& viewProjection,
+        const glm::vec4& color
+    );
 
+    void DrawFrustum(
+        const CameraComponent& camera,
+        float aspectRatio,
+        const glm::mat4& viewProjection
+    );
     void CreateMeshObjects(GameObject& parent, std::size_t firstMesh, std::size_t meshCount);
 
     // Framebuffer del Scene Viewport
@@ -209,4 +225,6 @@ private:
 
     void CreateCheckerboardTexture();
     
+    GLuint aabbVAO = 0;
+    GLuint aabbVBO = 0;
 };

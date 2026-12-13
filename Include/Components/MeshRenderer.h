@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Scene/Component.h"
+#include "Scene/AABB.h"
 
 #include <cstddef>
 #include <limits>
@@ -17,6 +18,9 @@ public:
         const std::string& guid,
         std::size_t subMeshIndex
     );
+
+    void SetLocalBounds(const AABB& bounds);
+    const AABB& GetLocalBounds() const;
 
     const std::string& GetModelGUID() const;
     std::size_t GetSubMeshIndex() const;
@@ -59,4 +63,6 @@ private:
 
     std::size_t meshIndex =
         std::numeric_limits<std::size_t>::max();
+
+    AABB localBounds;
 };

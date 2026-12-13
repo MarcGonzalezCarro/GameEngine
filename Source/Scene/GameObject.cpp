@@ -4,6 +4,7 @@
 #include "Components/Transform.h"
 #include "Components/MeshRenderer.h"
 #include "Components/TextureComponent.h"
+#include "Components/CameraComponent.h"
 
 #include <array>
 #include <cstdint>
@@ -60,15 +61,14 @@ Component& GameObject::CreateComponent(ComponentType type)
         break;
 
     case ComponentType::Camera:
+        component = std::make_unique<CameraComponent>(this);
+        break;
 
         
         return CreateComponent(ComponentType::Unknown);
 
     case ComponentType::Unknown:
-
     default:
-
-        
         return *components.front();
     }
 
@@ -303,6 +303,7 @@ void GameObject::CopyComponentsTo(GameObject& target)
             // Índice temporal: lo mantenemos de momento
             // para no romper el renderizado actual.
             destination->SetMeshIndex(source->GetMeshIndex());
+            destination->SetLocalBounds(source->GetLocalBounds());
 
             // Textura personalizada.
             if (source->HasTextureOverride())
@@ -334,7 +335,15 @@ void GameObject::CopyComponentsTo(GameObject& target)
 
             break;
         }
+        case ComponentType::Camera:
+        {
+            auto& newComponent =
+                target.CreateComponent(ComponentType::Camera);
 
+            newComponent.Deserialize(component->Serialize());
+
+            break;
+        }
         default:
             break;
         }
@@ -580,17 +589,27 @@ bool GameObject::Deserialize(const nlohmann::json& data)
             componentType = ComponentType::MeshRenderer;
         else if (type == "Texture")
             componentType = ComponentType::Texture;
+        else if (type == "Camera")
+            componentType = ComponentType::Camera;
         else
         {
             // Todavía no tenemos implementada la carga de otros tipos.
             return false;
         }
 
-        Component* component = GetComponent(componentType);
+        Component* component = nullptr;
 
-        if (component == nullptr)
+        // Puede haber varias cámaras en un mismo GameObject.
+        if (componentType == ComponentType::Camera)
         {
-            component = &CreateComponent(componentType);
+            component = &CreateComponent(ComponentType::Camera);
+        }
+        else
+        {
+            component = GetComponent(componentType);
+
+            if (component == nullptr)
+                component = &CreateComponent(componentType);
         }
 
         if (!component->Deserialize(componentData))
@@ -627,4 +646,52 @@ bool GameObject::Deserialize(const nlohmann::json& data)
     }
 
     return true;
+}
+
+const AABB& GameObject::GetWorldAABB() const
+{
+    return worldAABB;
+}
+
+void GameObject::UpdateWorldAABB()
+{
+    worldAABB.Clear();
+
+    // --------------------------------------------
+    // AABB del MeshRenderer propio
+    // --------------------------------------------
+
+    auto* renderer = static_cast<MeshRenderer*>(
+        GetComponent(ComponentType::MeshRenderer)
+        );
+
+    auto* transform = static_cast<Transform*>(
+        GetComponent(ComponentType::Transform)
+        );
+
+    if (renderer != nullptr &&
+        transform != nullptr &&
+        renderer->GetLocalBounds().valid)
+    {
+        const glm::mat4 worldMatrix =
+            transform->GetWorldMatrix();
+
+        const AABB transformedBounds =
+            renderer->GetLocalBounds().Transformed(worldMatrix);
+
+        worldAABB.Encapsulate(transformedBounds);
+    }
+
+    // --------------------------------------------
+    // AABB de los hijos
+    // --------------------------------------------
+
+    for (const auto& child : children)
+    {
+        if (!child)
+            continue;
+
+        child->UpdateWorldAABB();
+        worldAABB.Encapsulate(child->GetWorldAABB());
+    }
 }

@@ -1,4 +1,5 @@
-
+#include "Scene/AABB.h"
+#include "Mesh.h"
 #include "Scene/Scene.h"
 #include "Log.h"
 #include "Components/Transform.h"
@@ -82,7 +83,10 @@ bool Scene::Update(float dt)
     for (auto& object : rootObjects)
     {
         if (object)
+        {
             object->Update(dt);
+            object->UpdateWorldAABB();
+        }
     }
 
     return true;
@@ -537,6 +541,36 @@ bool Scene::ResolveMeshReferences(ResourceManager& resourceManager)
                     {
                         meshRenderer->SetMeshIndex(meshIndex);
 
+                        const auto& meshes = resourceManager.GetMeshes();
+
+                        if (meshIndex < meshes.size())
+                        {
+                            const Mesh& mesh = meshes[meshIndex];
+
+                            AABB localBounds;
+
+                            if (mesh.vertices != nullptr)
+                            {
+                                // Cada vértice tiene 5 floats:
+                                // X, Y, Z, U, V.
+                                for (GLuint i = 0; i < mesh.num_vertices; ++i)
+                                {
+                                    const std::size_t offset =
+                                        static_cast<std::size_t>(i) * 5;
+
+                                    const glm::vec3 position(
+                                        mesh.vertices[offset],
+                                        mesh.vertices[offset + 1],
+                                        mesh.vertices[offset + 2]
+                                    );
+
+                                    localBounds.Encapsulate(position);
+                                }
+                            }
+
+                            meshRenderer->SetLocalBounds(localBounds);
+                        }
+
                         LOG(
                             "Mesh reference resolved: %s | Submesh: %zu | Index: %zu",
                             meshRenderer->GetModelGUID().c_str(),
@@ -579,6 +613,12 @@ bool Scene::ResolveMeshReferences(ResourceManager& resourceManager)
     for (const auto& root : rootObjects)
     {
         resolveObject(root.get());
+    }
+
+    for (const auto& root : rootObjects)
+    {
+        if (root)
+            root->UpdateWorldAABB();
     }
 
     return allResolved;
