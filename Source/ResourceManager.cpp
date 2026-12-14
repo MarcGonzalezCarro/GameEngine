@@ -886,6 +886,35 @@ bool ResourceManager::LoadModel(const char* file_path)
     GameObject& modelObject =
         engineScene->CreateGameObject(modelName);
 
+    LOG("========== RESOURCE MANAGER SCENE DEBUG ==========");
+    LOG("Scene pointer: %p", static_cast<void*>(&engineScene));
+    LOG("Model pointer: %p", static_cast<void*>(&modelObject));
+
+    const auto& roots = engineScene->GetRootObjects();
+
+    LOG("Root objects count: %d", static_cast<int>(roots.size()));
+
+    if (!roots.empty())
+    {
+        GameObject* root = roots.front().get();
+
+        LOG("Root name: %s", root->GetName().c_str());
+        LOG("Root pointer: %p", static_cast<void*>(root));
+        LOG(
+            "Root children AFTER CreateGameObject: %d",
+            static_cast<int>(root->GetChildren().size())
+        );
+    }
+
+    LOG("Model name: %s", modelObject.GetName().c_str());
+    LOG("========== END RESOURCE MANAGER DEBUG ==========");
+
+
+    LOG(
+        "Created model GameObject: %s | UID: %s",
+        modelObject.GetName().c_str(),
+        modelObject.GetUID().c_str()
+    );
     // ========================================================
     // COMPROBAR RESULTADO
     // ========================================================
@@ -1272,7 +1301,104 @@ bool ResourceManager::LoadModelFromLibrary(
         LOG("ERROR: Invalid model GUID: %s", modelGUID.c_str());
         return false;
     }
+    // --------------------------------------------------------
+// OBTENER ESCENA ACTIVA
+// --------------------------------------------------------
 
+    auto engineScene = Engine::GetInstance().scene;
+
+    if (!engineScene)
+    {
+        LOG("ERROR: No active Scene available");
+        return false;
+    }
+
+    if (engineScene == nullptr)
+    {
+        LOG("ERROR: No active Scene available");
+        return false;
+    }
+
+    // --------------------------------------------------------
+    // CREAR INSTANCIA DEL MODELO
+    // --------------------------------------------------------
+
+    auto InstantiateModel = [&]() -> bool
+        {
+            auto registered = meshRegistry.find(modelGUID);
+
+            if (registered == meshRegistry.end() ||
+                registered->second.empty())
+            {
+                LOG("ERROR: Model meshes are not registered: %s",
+                    modelGUID.c_str());
+
+                return false;
+            }
+
+            const std::vector<std::size_t>& registeredMeshes =
+                registered->second;
+
+            // Comprobar todos los índices antes de crear objetos.
+            for (std::size_t i = 0; i < registeredMeshes.size(); ++i)
+            {
+                const std::size_t meshIndex = registeredMeshes[i];
+
+                if (meshIndex == InvalidMeshIndex ||
+                    meshIndex >= meshes.size())
+                {
+                    LOG(
+                        "ERROR: Invalid mesh reference. GUID: %s | Submesh: %zu",
+                        modelGUID.c_str(),
+                        i
+                    );
+
+                    return false;
+                }
+            }
+
+            // Crear GameObject raíz del modelo.
+            GameObject& modelObject =
+                engineScene->CreateGameObject(modelName);
+
+            LOG("Created model GameObject: %s",
+                modelName.c_str());
+
+            // Crear un hijo por cada submesh.
+            for (std::size_t i = 0; i < registeredMeshes.size(); ++i)
+            {
+                const std::size_t meshIndex = registeredMeshes[i];
+
+                const Mesh& mesh = meshes[meshIndex];
+
+                GameObject& meshObject =
+                    modelObject.CreateChild(mesh.name);
+
+                Component& component =
+                    meshObject.CreateComponent(ComponentType::MeshRenderer);
+
+                auto* meshRenderer =
+                    static_cast<MeshRenderer*>(&component);
+
+                meshRenderer->SetModelReference(modelGUID, i);
+                meshRenderer->SetMeshIndex(meshIndex);
+
+                LOG(
+                    "Created MeshRenderer: %s | Submesh: %zu | Mesh index: %zu",
+                    mesh.name.c_str(),
+                    i,
+                    meshIndex
+                );
+            }
+
+            LOG(
+                "Model instance created successfully: %s | Children: %zu",
+                modelName.c_str(),
+                registeredMeshes.size()
+            );
+
+            return true;
+        };
     // --------------------------------------------------------
     // COMPROBAR SI EL MODELO YA ESTÁ CARGADO
     // --------------------------------------------------------
@@ -1299,7 +1425,9 @@ bool ResourceManager::LoadModelFromLibrary(
             LOG("Model already loaded in ResourceManager: %s",
                 modelGUID.c_str());
 
-            return true;
+            // Los meshes ya existen en memoria.
+            // Solo necesitamos crear una nueva instancia en la escena.
+            return InstantiateModel();
         }
     }
 
@@ -1634,7 +1762,9 @@ bool ResourceManager::LoadModelFromLibrary(
         meshes.size()
     );
 
-    return true;
+    // Crear la instancia del modelo en la escena.
+    return InstantiateModel();
+
 }
 
 

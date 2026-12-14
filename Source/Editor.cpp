@@ -431,6 +431,124 @@ namespace
 
         return BuildMesh(vertices, indices);
     }
+
+
+
+    void ApplyProfessionalTheme()
+    {
+        ImGuiStyle& style = ImGui::GetStyle();
+
+        // Layout
+        style.WindowPadding = ImVec2(10.0f, 10.0f);
+        style.FramePadding = ImVec2(8.0f, 5.0f);
+        style.CellPadding = ImVec2(7.0f, 5.0f);
+        style.ItemSpacing = ImVec2(8.0f, 7.0f);
+        style.ItemInnerSpacing = ImVec2(6.0f, 5.0f);
+        style.IndentSpacing = 18.0f;
+        style.ScrollbarSize = 11.0f;
+        style.GrabMinSize = 10.0f;
+
+        // Shape
+        style.WindowRounding = 5.0f;
+        style.ChildRounding = 4.0f;
+        style.FrameRounding = 3.0f;
+        style.PopupRounding = 4.0f;
+        style.ScrollbarRounding = 5.0f;
+        style.GrabRounding = 3.0f;
+        style.TabRounding = 3.0f;
+
+        // Borders
+        style.WindowBorderSize = 1.0f;
+        style.ChildBorderSize = 1.0f;
+        style.PopupBorderSize = 1.0f;
+        style.FrameBorderSize = 0.0f;
+        style.TabBorderSize = 0.0f;
+
+        style.WindowMenuButtonPosition = ImGuiDir_None;
+        style.ColorButtonPosition = ImGuiDir_Right;
+        style.AntiAliasedLines = true;
+        style.AntiAliasedFill = true;
+
+        ImVec4* c = style.Colors;
+
+        // Main surfaces
+        c[ImGuiCol_Text] = ImVec4(0.88f, 0.91f, 0.96f, 1.00f);
+        c[ImGuiCol_TextDisabled] = ImVec4(0.42f, 0.48f, 0.58f, 1.00f);
+        c[ImGuiCol_WindowBg] = ImVec4(0.055f, 0.070f, 0.095f, 1.00f);
+        c[ImGuiCol_ChildBg] = ImVec4(0.075f, 0.090f, 0.120f, 1.00f);
+        c[ImGuiCol_PopupBg] = ImVec4(0.085f, 0.105f, 0.140f, 0.98f);
+
+        // Borders
+        c[ImGuiCol_Border] = ImVec4(0.19f, 0.24f, 0.32f, 0.75f);
+        c[ImGuiCol_BorderShadow] = ImVec4(0, 0, 0, 0);
+
+        // Frames
+        c[ImGuiCol_FrameBg] = ImVec4(0.105f, 0.130f, 0.175f, 1.00f);
+        c[ImGuiCol_FrameBgHovered] = ImVec4(0.145f, 0.205f, 0.290f, 1.00f);
+        c[ImGuiCol_FrameBgActive] = ImVec4(0.17f, 0.25f, 0.36f, 1.00f);
+
+        // Primary accent: electric blue
+        c[ImGuiCol_Button] = ImVec4(0.12f, 0.31f, 0.56f, 1.00f);
+        c[ImGuiCol_ButtonHovered] = ImVec4(0.17f, 0.43f, 0.76f, 1.00f);
+        c[ImGuiCol_ButtonActive] = ImVec4(0.10f, 0.35f, 0.68f, 1.00f);
+
+        c[ImGuiCol_Header] = ImVec4(0.12f, 0.27f, 0.45f, 0.70f);
+        c[ImGuiCol_HeaderHovered] = ImVec4(0.16f, 0.38f, 0.63f, 0.85f);
+        c[ImGuiCol_HeaderActive] = ImVec4(0.13f, 0.33f, 0.56f, 1.00f);
+
+        // Tabs
+        c[ImGuiCol_Tab] = ImVec4(0.085f, 0.115f, 0.160f, 1.00f);
+        c[ImGuiCol_TabHovered] = ImVec4(0.16f, 0.37f, 0.61f, 1.00f);
+        c[ImGuiCol_TabActive] = ImVec4(0.13f, 0.20f, 0.30f, 1.00f);
+        c[ImGuiCol_TabUnfocused] = ImVec4(0.065f, 0.085f, 0.115f, 1.00f);
+        c[ImGuiCol_TabUnfocusedActive] = ImVec4(0.10f, 0.14f, 0.20f, 1.00f);
+
+        // Title bars
+        c[ImGuiCol_TitleBg] = ImVec4(0.055f, 0.070f, 0.095f, 1.00f);
+        c[ImGuiCol_TitleBgActive] = ImVec4(0.085f, 0.12f, 0.18f, 1.00f);
+        c[ImGuiCol_TitleBgCollapsed] = ImVec4(0.055f, 0.070f, 0.095f, 1.00f);
+
+        // Menus
+        c[ImGuiCol_MenuBarBg] = ImVec4(0.075f, 0.095f, 0.130f, 1.00f);
+
+        // Scrollbars
+        c[ImGuiCol_ScrollbarBg] = ImVec4(0.045f, 0.055f, 0.075f, 1.00f);
+        c[ImGuiCol_ScrollbarGrab] = ImVec4(0.20f, 0.26f, 0.35f, 1.00f);
+        c[ImGuiCol_ScrollbarGrabHovered] = ImVec4(0.29f, 0.38f, 0.51f, 1.00f);
+        c[ImGuiCol_ScrollbarGrabActive] = ImVec4(0.35f, 0.48f, 0.65f, 1.00f);
+
+        // Teal secondary accent
+        c[ImGuiCol_CheckMark] = ImVec4(0.25f, 0.82f, 0.75f, 1.00f);
+        c[ImGuiCol_SliderGrab] = ImVec4(0.20f, 0.65f, 0.68f, 1.00f);
+        c[ImGuiCol_SliderGrabActive] = ImVec4(0.30f, 0.85f, 0.80f, 1.00f);
+
+        // Separators
+        c[ImGuiCol_Separator] = ImVec4(0.18f, 0.23f, 0.31f, 0.80f);
+        c[ImGuiCol_SeparatorHovered] = ImVec4(0.20f, 0.58f, 0.75f, 0.90f);
+        c[ImGuiCol_SeparatorActive] = ImVec4(0.25f, 0.75f, 0.85f, 1.00f);
+
+        // Resize grips
+        c[ImGuiCol_ResizeGrip] = ImVec4(0.12f, 0.31f, 0.56f, 0.25f);
+        c[ImGuiCol_ResizeGripHovered] = ImVec4(0.17f, 0.43f, 0.76f, 0.70f);
+        c[ImGuiCol_ResizeGripActive] = ImVec4(0.20f, 0.55f, 0.90f, 0.90f);
+
+        // Tables
+        c[ImGuiCol_TableHeaderBg] = ImVec4(0.12f, 0.16f, 0.22f, 1.00f);
+        c[ImGuiCol_TableBorderStrong] = ImVec4(0.22f, 0.28f, 0.37f, 1.00f);
+        c[ImGuiCol_TableBorderLight] = ImVec4(0.15f, 0.19f, 0.26f, 1.00f);
+        c[ImGuiCol_TableRowBg] = ImVec4(0, 0, 0, 0);
+        c[ImGuiCol_TableRowBgAlt] = ImVec4(1, 1, 1, 0.025f);
+
+        // Docking
+        c[ImGuiCol_DockingPreview] = ImVec4(0.15f, 0.48f, 0.85f, 0.65f);
+        c[ImGuiCol_DockingEmptyBg] = ImVec4(0.045f, 0.055f, 0.075f, 1.00f);
+
+        // Text selection and navigation
+        c[ImGuiCol_TextSelectedBg] = ImVec4(0.15f, 0.42f, 0.72f, 0.45f);
+        c[ImGuiCol_NavHighlight] = ImVec4(0.25f, 0.65f, 0.95f, 1.00f);
+    }
+
+
 }
 
 Editor::Editor() : Module()
@@ -463,7 +581,7 @@ bool Editor::Awake()
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
 
-    ImGui::StyleColorsDark();
+    ApplyProfessionalTheme();
 
     if (!ImGui_ImplSDL3_InitForOpenGL(
         engine.window->GetWindow(),
@@ -737,6 +855,17 @@ void Editor::DrawMainMenu()
 
     if (ImGui::BeginMainMenuBar())
     {
+
+        ImGui::TextColored(
+            ImVec4(0.30f, 0.62f, 1.0f, 1.0f),
+            "SUPERENGINE"
+        );
+
+        ImGui::SameLine();
+        ImGui::TextDisabled("EDITOR");
+        ImGui::SameLine();
+        ImGui::TextDisabled("|");
+
         // ====================================================
         // FILE
         // ====================================================
@@ -952,6 +1081,103 @@ void Editor::DrawMainMenu()
             ImGui::EndMenu();
         }
 
+        // ========================================================
+// SIMULATION TOOLBAR
+// ========================================================
+
+        auto& engine = Engine::GetInstance();
+        TimeManager& time = engine.timeManager;
+
+        const bool playing = time.IsPlaying();
+        const bool paused = time.IsPaused();
+
+        // Alinear los controles a la derecha.
+        ImGui::SetCursorPosX(
+            std::max(0.0f, ImGui::GetWindowWidth() - 330.0f)
+        );
+
+        ImGui::TextDisabled(
+            playing ? (paused ? "PAUSED" : "PLAYING") : "EDIT MODE"
+        );
+
+        ImGui::SameLine();
+
+        if (!playing)
+        {
+            ImGui::PushStyleColor(
+                ImGuiCol_Button,
+                ImVec4(0.10f, 0.48f, 0.29f, 1.0f)
+            );
+            ImGui::PushStyleColor(
+                ImGuiCol_ButtonHovered,
+                ImVec4(0.15f, 0.62f, 0.38f, 1.0f)
+            );
+
+            if (ImGui::Button("PLAY"))
+            {
+                if (!engine.StartPlay())
+                    AddConsoleLog("Could not start Play Mode");
+            }
+
+            ImGui::PopStyleColor(2);
+        }
+        else
+        {
+            ImGui::PushStyleColor(
+                ImGuiCol_Button,
+                ImVec4(0.45f, 0.32f, 0.10f, 1.0f)
+            );
+            ImGui::PushStyleColor(
+                ImGuiCol_ButtonHovered,
+                ImVec4(0.62f, 0.43f, 0.13f, 1.0f)
+            );
+
+            if (ImGui::Button(paused ? "RESUME" : "PAUSE"))
+            {
+                if (paused)
+                    engine.ResumePlay();
+                else
+                    engine.PausePlay();
+            }
+
+            ImGui::PopStyleColor(2);
+        }
+
+        ImGui::SameLine();
+
+        ImGui::BeginDisabled(!playing);
+
+        if (ImGui::Button("STEP"))
+        {
+            if (!engine.StepPlay())
+                AddConsoleLog("Could not execute step");
+        }
+
+        ImGui::SameLine();
+
+        ImGui::PushStyleColor(
+            ImGuiCol_Button,
+            ImVec4(0.45f, 0.15f, 0.18f, 1.0f)
+        );
+        ImGui::PushStyleColor(
+            ImGuiCol_ButtonHovered,
+            ImVec4(0.65f, 0.20f, 0.23f, 1.0f)
+        );
+
+        if (ImGui::Button("STOP"))
+        {
+            selectedObject = nullptr;
+            pendingReparentObject = nullptr;
+            pendingReparentParent = nullptr;
+
+            if (!engine.StopPlay())
+                AddConsoleLog("Could not stop Play Mode");
+        }
+
+        ImGui::PopStyleColor(2);
+
+        ImGui::EndDisabled();
+
         ImGui::EndMainMenuBar();
     }
 
@@ -1135,6 +1361,7 @@ void Editor::DrawMainMenu()
 }
 
 
+
 void Editor::DrawSceneWindow()
 {
     ImGui::Begin("Scene");
@@ -1142,16 +1369,14 @@ void Editor::DrawSceneWindow()
     sceneHovered = ImGui::IsWindowHovered();
     sceneFocused = ImGui::IsWindowFocused();
 
-    
     ImVec2 available = ImGui::GetContentRegionAvail();
 
-    
     int width = std::max(1, static_cast<int>(available.x));
     int height = std::max(1, static_cast<int>(available.y));
 
     auto& engine = Engine::GetInstance();
 
-    
+    // Update editor camera aspect ratio.
     engine.editorCamera.SetAspectRatio(
         static_cast<float>(width),
         static_cast<float>(height)
@@ -1159,10 +1384,9 @@ void Editor::DrawSceneWindow()
 
     if (engine.render != nullptr)
     {
-        
         engine.render->SetSceneViewportSize(width, height);
 
-        
+        // Render Scene viewport.
         ImGui::Image(
             (ImTextureID)(intptr_t)engine.render->GetSceneTexture(),
             ImVec2(
@@ -1172,10 +1396,147 @@ void Editor::DrawSceneWindow()
             ImVec2(0.0f, 1.0f),
             ImVec2(1.0f, 0.0f)
         );
+
+        // ========================================================
+        // ASSET DRAG & DROP
+        // ========================================================
+
+        if (ImGui::BeginDragDropTarget())
+        {
+            const ImGuiPayload* payload =
+                ImGui::AcceptDragDropPayload("ASSET_MODEL_GUID");
+
+            if (payload != nullptr && payload->IsDelivery())
+            {
+                const char* guid =
+                    static_cast<const char*>(payload->Data);
+
+                if (guid != nullptr &&
+                    engine.resourceManager != nullptr &&
+                    engine.scene != nullptr)
+                {
+                    // Find asset using its GUID.
+                    const AssetInfo* asset =
+                        engine.resourceManager->GetAssetDatabase()
+                        .FindByGUID(guid);
+
+                    if (asset != nullptr &&
+                        asset->assetType == "model")
+                    {
+                        const std::string modelName =
+                            std::filesystem::path(asset->path)
+                            .stem().string();
+
+                        LOG("========== MODEL DROP ==========");
+                        LOG("Model: %s", modelName.c_str());
+                        LOG("GUID: %s", guid);
+
+                        // The Scene object is the only root object.
+                        // Models are created as children of this root.
+                        const auto& rootsBefore =
+                            engine.scene->GetRootObjects();
+
+                        if (rootsBefore.empty())
+                        {
+                            LOG("ERROR: Scene has no root object");
+                        }
+                        else
+                        {
+                            GameObject* sceneRoot =
+                                rootsBefore.front().get();
+
+                            const std::size_t previousCount =
+                                sceneRoot->GetChildren().size();
+
+                            LOG(
+                                "Scene children BEFORE: %d",
+                                static_cast<int>(previousCount)
+                            );
+
+                            // Load model from Library and instantiate it.
+                            const bool loaded =
+                                engine.resourceManager->LoadModelFromLibrary(
+                                    asset->guid,
+                                    modelName
+                                );
+
+                            if (loaded)
+                            {
+                                const auto& rootsAfter =
+                                    engine.scene->GetRootObjects();
+
+                                if (!rootsAfter.empty())
+                                {
+                                    GameObject* currentSceneRoot =
+                                        rootsAfter.front().get();
+
+                                    const auto& children =
+                                        currentSceneRoot->GetChildren();
+
+                                    const std::size_t newCount =
+                                        children.size();
+
+                                    LOG(
+                                        "Scene children AFTER: %d",
+                                        static_cast<int>(newCount)
+                                    );
+
+                                    // Check whether a new GameObject was added.
+                                    if (newCount > previousCount)
+                                    {
+                                        // Select the newly created model.
+                                        selectedObject = children.back().get();
+
+                                        LOG(
+                                            "Selected new GameObject: %s",
+                                            selectedObject->GetName().c_str()
+                                        );
+                                    }
+                                    else
+                                    {
+                                        LOG(
+                                            "WARNING: Model loaded, but no new child was added!"
+                                        );
+                                    }
+                                }
+
+                                LOG(
+                                    "Model dropped into Scene: %s",
+                                    modelName.c_str()
+                                );
+
+                                AddConsoleLog(
+                                    "Model added to Scene: " + modelName
+                                );
+                            }
+                            else
+                            {
+                                LOG(
+                                    "ERROR: Could not instantiate model: %s",
+                                    modelName.c_str()
+                                );
+                            }
+                        }
+
+                        LOG("========== END MODEL DROP ==========");
+                    }
+                    else
+                    {
+                        LOG(
+                            "ERROR: Asset not found or asset is not a model"
+                        );
+                    }
+                }
+            }
+
+            ImGui::EndDragDropTarget();
+        }
     }
 
     ImGui::End();
 }
+
+
 
 void Editor::DrawHierarchy()
 {
@@ -1187,14 +1548,38 @@ void Editor::DrawHierarchy()
     {
         const auto& roots = scene->GetRootObjects();
 
+        // Hierarchy toolbar
+        ImGui::TextDisabled("SCENE OBJECTS");
+        ImGui::SameLine();
+
+        ImGui::SetCursorPosX(
+            ImGui::GetWindowWidth() - 105.0f
+        );
+
+        if (ImGui::Button("+ CREATE", ImVec2(90.0f, 0.0f)))
+        {
+            GameObject& object =
+                scene->CreateGameObject("GameObject");
+
+            selectedObject = &object;
+        }
+
+        ImGui::Separator();
+
+        ImGui::TextDisabled(
+            "%zu root objects",
+            roots.size()
+        );
+
+        ImGui::Spacing();
+
         for (const auto& object : roots)
         {
             if (object)
                 DrawHierarchyNode(*object);
         }
 
-        // Ejecutar el cambio de jerarquía después
-        // de terminar de recorrer el árbol.
+        // Apply reparenting after traversing the hierarchy.
         if (pendingReparentObject != nullptr)
         {
             scene->ReparentGameObject(
@@ -1206,20 +1591,14 @@ void Editor::DrawHierarchy()
             pendingReparentParent = nullptr;
         }
     }
-
-    if (ImGui::Button("Create GameObject"))
+    else
     {
-        if (scene)
-        {
-            GameObject& object =
-                scene->CreateGameObject("GameObject");
-
-            selectedObject = &object;
-        }
+        ImGui::TextDisabled("No scene loaded");
     }
 
     ImGui::End();
 }
+
 
 void Editor::DrawHierarchyNode(GameObject& object)
 {
@@ -1241,6 +1620,19 @@ void Editor::DrawHierarchyNode(GameObject& object)
     if (selectedObject == &object)
         flags |= ImGuiTreeNodeFlags_Selected;
 
+    if (selectedObject == &object)
+    {
+        ImGui::PushStyleColor(
+            ImGuiCol_Header,
+            ImVec4(0.13f, 0.34f, 0.57f, 0.85f)
+        );
+
+        ImGui::PushStyleColor(
+            ImGuiCol_HeaderHovered,
+            ImVec4(0.17f, 0.42f, 0.68f, 0.95f)
+        );
+    }
+
     const bool renaming = renamingObject == &object;
 
     const bool opened = ImGui::TreeNodeEx(
@@ -1249,6 +1641,9 @@ void Editor::DrawHierarchyNode(GameObject& object)
         "%s",
         renaming ? "##Renaming" : object.GetName().c_str()
     );
+
+    if (selectedObject == &object)
+        ImGui::PopStyleColor(2);
 
     // ========================================================
     // RENAME
@@ -1375,6 +1770,19 @@ void Editor::DrawProjectWindow()
 
     std::vector<ProjectFolderTarget> folderTargets;
 
+    // ========================================================
+    // FOLDER POPUP STATE
+    // ========================================================
+
+    static char folderNameBuffer[128] = "New Folder";
+
+    static bool openFolderPopup = false;
+    static fs::path folderCreationParent;
+    static fs::path folderToRename;
+
+    static bool renamingFolder = false;
+    static bool focusFolderName = false;
+
     if (!ImGui::Begin("Project", &showProject))
     {
         ImGui::End();
@@ -1410,7 +1818,9 @@ void Editor::DrawProjectWindow()
     ImGui::SameLine();
 
     if (ImGui::Button("Root"))
+    {
         projectCurrentPath = "Assets";
+    }
 
     ImGui::Separator();
 
@@ -1454,50 +1864,476 @@ void Editor::DrawProjectWindow()
         const std::string name =
             entry.path().filename().string();
 
+        // ====================================================
+        // FOLDER
+        // ====================================================
+
         if (entry.is_directory())
         {
+            const fs::path folderPath = entry.path();
+
+            const std::string relativeFolderPath =
+                folderPath.lexically_relative(assetsRoot)
+                .empty()
+                ? "Assets"
+                : (fs::path("Assets") /
+                    folderPath.lexically_relative(assetsRoot))
+                .generic_string();
+
+            // -----------------------------------------------
+            // FOLDER SELECTABLE
+            // -----------------------------------------------
+
             if (ImGui::Selectable(
-                ("[Folder] " + name).c_str(),
+                (">>  " + name).c_str(),
                 false,
                 ImGuiSelectableFlags_AllowDoubleClick))
             {
-                if (ImGui::IsMouseDoubleClicked(0))
+                if (ImGui::IsMouseDoubleClicked(
+                    ImGuiMouseButton_Left))
                 {
-                    projectCurrentPath =
-                        (fs::path(projectCurrentPath) / name)
-                        .generic_string();
+                    projectCurrentPath = relativeFolderPath;
                 }
             }
 
-            // Registrar únicamente las carpetas como destinos.
+            // -----------------------------------------------
+            // REGISTER FOLDER DROP TARGET
+            // -----------------------------------------------
 
             const ImVec2 min = ImGui::GetItemRectMin();
             const ImVec2 max = ImGui::GetItemRectMax();
 
             folderTargets.push_back({
-                (fs::path(projectCurrentPath) / name).generic_string(),
+                relativeFolderPath,
                 min.x,
                 min.y,
                 max.x,
                 max.y
                 });
+
+            // -----------------------------------------------
+            // FOLDER CONTEXT MENU
+            // -----------------------------------------------
+
+            if (ImGui::BeginPopupContextItem(
+                ("FolderContext_" + relativeFolderPath).c_str()))
+            {
+                if (ImGui::MenuItem("New Folder"))
+                {
+                    folderCreationParent = folderPath;
+                    folderToRename.clear();
+
+                    strcpy_s(
+                        folderNameBuffer,
+                        sizeof(folderNameBuffer),
+                        "New Folder"
+                    );
+
+                    renamingFolder = false;
+                    focusFolderName = true;
+                    openFolderPopup = true;
+                }
+
+                if (ImGui::MenuItem("Rename"))
+                {
+                    folderToRename = folderPath;
+                    folderCreationParent.clear();
+
+                    strcpy_s(
+                        folderNameBuffer,
+                        sizeof(folderNameBuffer),
+                        name.c_str()
+                    );
+
+                    renamingFolder = true;
+                    focusFolderName = true;
+                    openFolderPopup = true;
+                }
+
+                ImGui::EndPopup();
+            }
         }
+
+        // ====================================================
+        // FILE
+        // ====================================================
+
         else
         {
             if (entry.path().extension() == ".meta")
                 continue;
 
-            ImGui::Selectable(
-                ("[File] " + name).c_str()
+            const std::string extension =
+                entry.path().extension().string();
+
+            std::string prefix = "FILE";
+
+            if (extension == ".fbx" ||
+                extension == ".obj" ||
+                extension == ".gltf" ||
+                extension == ".glb" ||
+                extension == ".dae" ||
+                extension == ".3ds")
+            {
+                prefix = "MESH";
+            }
+            else if (
+                extension == ".png" ||
+                extension == ".jpg" ||
+                extension == ".jpeg" ||
+                extension == ".tga" ||
+                extension == ".bmp" ||
+                extension == ".tif" ||
+                extension == ".tiff")
+            {
+                prefix = "IMAGE";
+            }
+            else if (
+                extension == ".glsl" ||
+                extension == ".vert" ||
+                extension == ".frag")
+            {
+                prefix = "SHADER";
+            }
+            else if (extension == ".json")
+            {
+                prefix = "DATA";
+            }
+
+            ImGui::TextDisabled(
+                "%-6s",
+                prefix.c_str()
             );
+
+            ImGui::SameLine();
+
+            // -----------------------------------------------
+            // FILE SELECTABLE
+            // -----------------------------------------------
+
+            ImGui::Selectable(
+                name.c_str(),
+                false,
+                ImGuiSelectableFlags_AllowDoubleClick
+            );
+
+            // -----------------------------------------------
+            // FILE DRAG SOURCE
+            // -----------------------------------------------
+
+            if (ImGui::BeginDragDropSource())
+            {
+                Engine& engine = Engine::GetInstance();
+
+                if (engine.resourceManager != nullptr)
+                {
+                    const AssetDatabase& database =
+                        engine.resourceManager->GetAssetDatabase();
+
+                    // FindByPath espera una ruta absoluta.
+                    const AssetInfo* asset =
+                        database.FindByPath(
+                            entry.path().string()
+                        );
+
+                    if (asset != nullptr &&
+                        asset->assetType == "model")
+                    {
+                        ImGui::SetDragDropPayload(
+                            "ASSET_MODEL_GUID",
+                            asset->guid.c_str(),
+                            asset->guid.size() + 1
+                        );
+
+                        ImGui::Text(
+                            "Model: %s",
+                            name.c_str()
+                        );
+                    }
+                    else
+                    {
+                        ImGui::Text(
+                            "%s",
+                            name.c_str()
+                        );
+                    }
+                }
+                else
+                {
+                    ImGui::Text(
+                        "%s",
+                        name.c_str()
+                    );
+                }
+
+                ImGui::EndDragDropSource();
+            }
         }
+    }
+
+    // ========================================================
+    // BACKGROUND CONTEXT MENU
+    // ========================================================
+
+    if (ImGui::BeginPopupContextWindow(
+        "ProjectBackgroundContext",
+        ImGuiPopupFlags_MouseButtonRight |
+        ImGuiPopupFlags_NoOpenOverItems))
+    {
+        if (ImGui::MenuItem("New Folder"))
+        {
+            folderCreationParent = currentFolder;
+            folderToRename.clear();
+
+            strcpy_s(
+                folderNameBuffer,
+                sizeof(folderNameBuffer),
+                "New Folder"
+            );
+
+            renamingFolder = false;
+            focusFolderName = true;
+            openFolderPopup = true;
+        }
+
+        ImGui::EndPopup();
     }
 
     ImGui::EndChild();
 
-    // --------------------------------------------------------
-// EXTERNAL FILE DROP
-// --------------------------------------------------------
+    // ========================================================
+    // FOLDER NAME POPUP
+    // ========================================================
+
+    if (openFolderPopup)
+    {
+        ImGui::OpenPopup("FolderNamePopup");
+        openFolderPopup = false;
+    }
+
+    if (ImGui::BeginPopupModal(
+        "FolderNamePopup",
+        nullptr,
+        ImGuiWindowFlags_AlwaysAutoResize))
+    {
+        ImGui::Text(
+            "%s",
+            renamingFolder ? "Rename Folder" : "Create Folder"
+        );
+
+        ImGui::Separator();
+
+        if (focusFolderName)
+        {
+            ImGui::SetKeyboardFocusHere();
+            focusFolderName = false;
+        }
+
+        ImGui::SetNextItemWidth(250.0f);
+
+        const bool enterPressed = ImGui::InputText(
+            "##FolderName",
+            folderNameBuffer,
+            sizeof(folderNameBuffer),
+            ImGuiInputTextFlags_EnterReturnsTrue |
+            ImGuiInputTextFlags_AutoSelectAll
+        );
+
+        bool confirm = false;
+
+        if (ImGui::Button(
+            renamingFolder ? "Rename" : "Create"))
+        {
+            confirm = true;
+        }
+
+        if (enterPressed)
+            confirm = true;
+
+        ImGui::SameLine();
+
+        if (ImGui::Button("Cancel"))
+        {
+            ImGui::CloseCurrentPopup();
+        }
+
+        // -----------------------------------------------
+        // CREATE / RENAME
+        // -----------------------------------------------
+
+        if (confirm)
+        {
+            const std::string newName = folderNameBuffer;
+
+            const fs::path newNamePath(newName);
+
+            const bool validName =
+                !newName.empty() &&
+                newName != "." &&
+                newName != ".." &&
+                newNamePath.filename() == newNamePath &&
+                !newNamePath.is_absolute();
+
+            if (!validName)
+            {
+                LOG("ERROR: Invalid folder name");
+                AddConsoleLog("Invalid folder name");
+            }
+            else
+            {
+                std::error_code folderError;
+
+                if (renamingFolder)
+                {
+                    const fs::path newFolderPath =
+                        folderToRename.parent_path() / newName;
+
+                    if (newFolderPath == folderToRename)
+                    {
+                        ImGui::CloseCurrentPopup();
+                    }
+                    else if (fs::exists(newFolderPath))
+                    {
+                        LOG("ERROR: A folder with that name already exists");
+                        AddConsoleLog(
+                            "A folder with that name already exists"
+                        );
+                    }
+                    else
+                    {
+                        fs::rename(
+                            folderToRename,
+                            newFolderPath,
+                            folderError
+                        );
+
+                        if (folderError)
+                        {
+                            LOG(
+                                "ERROR: Could not rename folder: %s",
+                                folderError.message().c_str()
+                            );
+
+                            AddConsoleLog(
+                                "Could not rename folder"
+                            );
+                        }
+                        else
+                        {
+                            // Si estábamos dentro de la carpeta
+                            // renombrada, actualizar la ruta actual.
+
+                            const fs::path oldRelative =
+                                folderToRename.lexically_relative(assetsRoot);
+
+                            const fs::path newRelative =
+                                newFolderPath.lexically_relative(assetsRoot);
+
+                            const fs::path currentRelative =
+                                fs::path(projectCurrentPath)
+                                .lexically_relative("Assets");
+
+                            if (currentRelative == oldRelative ||
+                                std::mismatch(
+                                    oldRelative.begin(),
+                                    oldRelative.end(),
+                                    currentRelative.begin(),
+                                    currentRelative.end()
+                                ).first == oldRelative.end())
+                            {
+                                projectCurrentPath =
+                                    (fs::path("Assets") / newRelative)
+                                    .generic_string();
+
+                                if (currentRelative != oldRelative)
+                                {
+                                    const fs::path remaining =
+                                        currentRelative.lexically_relative(
+                                            oldRelative
+                                        );
+
+                                    projectCurrentPath =
+                                        (fs::path("Assets") /
+                                            newRelative /
+                                            remaining)
+                                        .generic_string();
+                                }
+                            }
+
+                            LOG(
+                                "Folder renamed: %s",
+                                newFolderPath.string().c_str()
+                            );
+
+                            AddConsoleLog(
+                                "Folder renamed: " + newName
+                            );
+
+                            Engine& engine = Engine::GetInstance();
+
+                            if (engine.resourceManager != nullptr)
+                            {
+                                engine.resourceManager
+                                    ->GetAssetDatabase()
+                                    .Refresh(assetsRoot.string());
+                            }
+
+                            ImGui::CloseCurrentPopup();
+                        }
+                    }
+                }
+                else
+                {
+                    const fs::path newFolderPath =
+                        folderCreationParent / newName;
+
+                    if (fs::exists(newFolderPath))
+                    {
+                        LOG("ERROR: Folder already exists");
+                        AddConsoleLog("Folder already exists");
+                    }
+                    else
+                    {
+                        fs::create_directory(
+                            newFolderPath,
+                            folderError
+                        );
+
+                        if (folderError)
+                        {
+                            LOG(
+                                "ERROR: Could not create folder: %s",
+                                folderError.message().c_str()
+                            );
+
+                            AddConsoleLog(
+                                "Could not create folder"
+                            );
+                        }
+                        else
+                        {
+                            LOG(
+                                "Folder created: %s",
+                                newFolderPath.string().c_str()
+                            );
+
+                            AddConsoleLog(
+                                "Folder created: " + newName
+                            );
+
+                            ImGui::CloseCurrentPopup();
+                        }
+                    }
+                }
+            }
+        }
+
+        ImGui::EndPopup();
+    }
+
+    // ========================================================
+    // EXTERNAL FILE DROP
+    // ========================================================
 
     if (!pendingExternalDrops.empty())
     {
@@ -1505,8 +2341,6 @@ void Editor::DrawProjectWindow()
 
         for (const PendingExternalFileDrop& drop : pendingExternalDrops)
         {
-            // Comprobar si el archivo se ha soltado dentro de Project.
-
             const bool insideProject =
                 drop.x >= projectWindowMin.x &&
                 drop.x <= projectWindowMax.x &&
@@ -1516,12 +2350,12 @@ void Editor::DrawProjectWindow()
             if (!insideProject)
                 continue;
 
-            // Por defecto, copiar a la carpeta actualmente seleccionada.
+            // Por defecto, utilizar la carpeta actual.
 
-            std::string destinationFolder = projectCurrentPath.generic_string();
+            std::string destinationFolder =
+                projectCurrentPath.generic_string();
 
-            // Si se ha soltado encima de una carpeta concreta,
-            // utilizar esa carpeta como destino.
+            // Comprobar si se ha soltado encima de una carpeta.
 
             for (const ProjectFolderTarget& target : folderTargets)
             {
@@ -1543,7 +2377,11 @@ void Editor::DrawProjectWindow()
             if (!fs::exists(sourcePath) ||
                 !fs::is_regular_file(sourcePath))
             {
-                LOG("ERROR: Invalid dropped file: %s", drop.path.c_str());
+                LOG(
+                    "ERROR: Invalid dropped file: %s",
+                    drop.path.c_str()
+                );
+
                 continue;
             }
 
@@ -1556,21 +2394,22 @@ void Editor::DrawProjectWindow()
             const fs::path destinationPath =
                 destinationDirectory / sourcePath.filename();
 
-            std::error_code error;
+            std::error_code copyError;
 
             fs::copy_file(
                 sourcePath,
                 destinationPath,
                 fs::copy_options::none,
-                error
+                copyError
             );
 
-            if (error)
+            if (copyError)
             {
                 LOG(
                     "ERROR: Could not copy asset: %s",
-                    error.message().c_str()
+                    copyError.message().c_str()
                 );
+
                 continue;
             }
 
@@ -1580,7 +2419,8 @@ void Editor::DrawProjectWindow()
             );
 
             AddConsoleLog(
-                "Asset copied: " + destinationPath.filename().string()
+                "Asset copied: " +
+                destinationPath.filename().string()
             );
 
             copiedAnyFile = true;
@@ -1588,7 +2428,7 @@ void Editor::DrawProjectWindow()
 
         pendingExternalDrops.clear();
 
-        // Actualizar el AssetDatabase para generar los .meta.
+        // Actualizar AssetDatabase para crear los .meta.
 
         if (copiedAnyFile)
         {
@@ -2197,12 +3037,53 @@ void Editor::DrawInspector()
         return;
     }
 
+    // ========================================================
+    // SELECTED GAMEOBJECT HEADER
+    // ========================================================
+
+    ImGui::BeginChild(
+        "SelectedObjectHeader",
+        ImVec2(0.0f, 82.0f),
+        ImGuiChildFlags_Borders
+    );
+
+    ImGui::TextColored(
+        ImVec4(0.30f, 0.62f, 1.0f, 1.0f),
+        "GAME OBJECT"
+    );
+
+    ImGui::SameLine();
+
+    ImGui::TextDisabled(" / INSPECTOR");
+
+    ImGui::Spacing();
+
     ImGui::Text(
-        "GameObject: %s",
+        "%s",
         selectedObject->GetName().c_str()
     );
 
+    ImGui::SameLine();
+
+    bool objectActive = selectedObject->IsActive();
+
+    if (ImGui::Checkbox("Active", &objectActive))
+    {
+        selectedObject->SetActive(objectActive);
+    }
+
+    ImGui::TextDisabled(
+        "UID: %s",
+        selectedObject->GetUID().c_str()
+    );
+
+    ImGui::EndChild();
+
+    ImGui::Spacing();
+
     ImGui::Separator();
+
+    ImGui::TextDisabled("OBJECT ACTIONS");
 
     if (ImGui::Button("Duplicate"))
     {
@@ -2583,16 +3464,26 @@ void Editor::DrawConsole()
 {
     ImGui::Begin("Console");
 
-    if (ImGui::Button("Clear"))
-    {
-        Logger::Clear();
-    }
-
+    ImGui::TextDisabled("OUTPUT LOG");
     ImGui::SameLine();
 
     const auto& messages = Logger::GetMessages();
 
-    ImGui::Text("Messages: %zu", messages.size());
+    ImGui::TextDisabled(
+        "| %zu messages",
+        messages.size()
+    );
+
+    ImGui::SameLine();
+
+    ImGui::SetCursorPosX(
+        ImGui::GetWindowWidth() - 75.0f
+    );
+
+    if (ImGui::Button("CLEAR"))
+    {
+        Logger::Clear();
+    }
 
     ImGui::Separator();
 
@@ -2605,7 +3496,38 @@ void Editor::DrawConsole()
 
     for (const std::string& message : messages)
     {
+        ImVec4 messageColor(0.78f, 0.82f, 0.89f, 1.0f);
+
+        if (message.find("ERROR") != std::string::npos)
+        {
+            messageColor = ImVec4(
+                1.0f, 0.32f, 0.35f, 1.0f
+            );
+        }
+        else if (
+            message.find("WARNING") != std::string::npos ||
+            message.find("WARN") != std::string::npos)
+        {
+            messageColor = ImVec4(
+                1.0f, 0.72f, 0.28f, 1.0f
+            );
+        }
+        else if (
+            message.find("SUCCESS") != std::string::npos)
+        {
+            messageColor = ImVec4(
+                0.30f, 0.82f, 0.58f, 1.0f
+            );
+        }
+
+        ImGui::PushStyleColor(
+            ImGuiCol_Text,
+            messageColor
+        );
+
         ImGui::TextUnformatted(message.c_str());
+
+        ImGui::PopStyleColor();
     }
 
     if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY())
@@ -2867,12 +3789,29 @@ void Editor::DrawTimeWindow()
     auto& time = Engine::GetInstance().timeManager;
 
     // Estado de la simulación.
+    ImGui::TextDisabled("SIMULATION STATUS");
+
     if (!time.IsPlaying())
-        ImGui::Text("State: Stopped");
+    {
+        ImGui::TextColored(
+            ImVec4(0.55f, 0.65f, 0.78f, 1.0f),
+            "● EDIT MODE"
+        );
+    }
     else if (time.IsPaused())
-        ImGui::Text("State: Paused");
+    {
+        ImGui::TextColored(
+            ImVec4(1.0f, 0.72f, 0.28f, 1.0f),
+            "● PAUSED"
+        );
+    }
     else
-        ImGui::Text("State: Playing");
+    {
+        ImGui::TextColored(
+            ImVec4(0.30f, 0.85f, 0.58f, 1.0f),
+            "● RUNNING"
+        );
+    }
 
     ImGui::Separator();
 
