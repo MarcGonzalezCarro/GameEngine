@@ -1278,6 +1278,21 @@ bool Render::PostUpdate()
 
     auto scene = engine.scene;
 
+    // ========================================================
+    // OCTREE BAKE (SOLO AL ACTIVAR DEBUG DRAW)
+    // ========================================================
+
+    if (debugDrawOctree && !wasDebugDrawOctree)
+    {
+        if (scene != nullptr)
+        {
+            LOG("Debug Draw Octree enabled. Baking octree...");
+            scene->RebuildOctree();
+        }
+    }
+
+    wasDebugDrawOctree = debugDrawOctree;
+
 #ifdef SUPERENGINE_GAME_MODE
     const bool useSceneCamera = true;
 #else
@@ -1344,6 +1359,7 @@ bool Render::PostUpdate()
 
     if (useSceneCameraForRendering)
     {
+        // Cámara del juego.
         view = activeCamera->GetViewMatrix();
         projection = activeCamera->GetProjectionMatrix();
 
@@ -1352,12 +1368,25 @@ bool Render::PostUpdate()
     }
     else if (sceneCamera != nullptr)
     {
+        // Cámara externa asignada al Render.
         view = sceneCamera->GetViewMatrix();
         projection = sceneCamera->GetProjectionMatrix();
     }
+    else if (!useSceneCamera)
+    {
+        // Cámara del editor.
+        // No necesitamos ningún CameraComponent en la escena.
+        engine.editorCamera.SetAspectRatio(
+            static_cast<float>(sceneWidth),
+            static_cast<float>(sceneHeight)
+        );
+
+        view = engine.editorCamera.GetViewMatrix();
+        projection = engine.editorCamera.GetProjectionMatrix();
+    }
     else if (activeCamera != nullptr)
     {
-        // Fallback si no hay cámara libre del editor.
+        // Fallback en ejecución.
         activeCamera->SetAspectRatio(aspectRatio);
 
         view = activeCamera->GetViewMatrix();
@@ -1649,6 +1678,35 @@ bool Render::PostUpdate()
                     projection * view,
                     color
                 );
+            }
+
+            // ----------------------------------------------------
+            // OCTREE DEBUG DRAW
+            // ----------------------------------------------------
+
+            if (debugDrawOctree &&
+                scene != nullptr &&
+                scene->GetOctree().IsCreated())
+            {
+                std::vector<AABB> octreeBounds;
+
+                scene->GetOctree().GetDebugBounds(octreeBounds);
+
+                const glm::vec4 octreeColor(
+                    0.1f,
+                    0.8f,
+                    1.0f,
+                    1.0f
+                );
+
+                for (const AABB& bounds : octreeBounds)
+                {
+                    DrawAABB(
+                        bounds,
+                        projection * view,
+                        octreeColor
+                    );
+                }
             }
 
             // ----------------------------------------------------

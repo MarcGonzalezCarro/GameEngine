@@ -143,6 +143,8 @@ public:
         selectedObject = object;
     }
 
+    bool debugDrawOctree = false;
+
 private:
 
     GLuint gridVAO = 0;
@@ -254,4 +256,5 @@ private:
         const glm::mat4& projection
     );
 
+    bool wasDebugDrawOctree = false;
 };

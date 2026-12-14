@@ -45,7 +45,6 @@ bool Scene::Start()
 {
     LOG("Scene::Start");
 
-
     return true;
 }
 
@@ -103,6 +102,8 @@ void Scene::Clear()
     rootObjects.push_back(
         std::make_unique<GameObject>("Scene")
     );
+
+    octree.Clear();
 }
 
 // ============================================================
@@ -292,7 +293,9 @@ GameObject* Scene::DuplicateGameObject(GameObject* object)
     GameObject* duplicate = object->Duplicate();
 
     if (duplicate != nullptr)
+    {
         EnsureUniqueUIDs(duplicate);
+    }
 
     return duplicate;
 }
@@ -658,4 +661,136 @@ bool Scene::RestorePlayState()
     LOG("Scene restored from Play Mode snapshot");
 
     return true;
+}
+
+
+// ============================================================
+// COLLECT STATIC OBJECTS
+// ============================================================
+
+void Scene::CollectStaticObjects(
+    GameObject* object,
+    std::vector<GameObject*>& objects
+) const
+{
+    if (object == nullptr)
+        return;
+
+    Component* component =
+        object->GetComponent(ComponentType::MeshRenderer);
+
+    if (object->IsStatic() &&
+        component != nullptr &&
+        object->GetOwnWorldAABB().valid)
+    {
+        objects.push_back(object);
+    }
+
+    for (const auto& child : object->GetChildren())
+    {
+        CollectStaticObjects(child.get(), objects);
+    }
+}
+
+// ============================================================
+// REBUILD OCTREE
+// ============================================================
+
+void Scene::RebuildOctree()
+{
+    LOG("RebuildOctree() called");
+
+    octree.Clear();
+    
+
+    // Actualizar los límites de la escena antes del bake.
+    for (const auto& root : rootObjects)
+    {
+        if (root)
+            root->UpdateWorldAABB();
+    }
+
+    std::vector<GameObject*> staticObjects;
+
+    for (const auto& root : rootObjects)
+    {
+        if (root)
+            CollectStaticObjects(root.get(), staticObjects);
+    }
+
+    LOG("Static objects found: %zu", staticObjects.size());
+
+    if (staticObjects.empty())
+    {
+        
+        return;
+    }
+
+    // Calcular los límites globales de todos los objetos estáticos.
+    AABB sceneBounds;
+    sceneBounds.Clear();
+
+    for (GameObject* object : staticObjects)
+    {
+        const AABB& bounds = object->GetOwnWorldAABB();
+
+        sceneBounds.Encapsulate(bounds);
+    }
+
+    if (!sceneBounds.valid)
+    {
+        
+        return;
+    }
+
+    // Añadir margen para evitar límites degenerados
+    // y permitir pequeñas variaciones de posición.
+    const glm::vec3 size = sceneBounds.GetSize();
+
+    const float padding = std::max(
+        1.0f,
+        std::max(size.x, std::max(size.y, size.z)) * 0.05f
+    );
+
+    sceneBounds.min -= glm::vec3(padding);
+    sceneBounds.max += glm::vec3(padding);
+
+    if (!octree.Create(sceneBounds, 8, 8))
+    {
+        
+        return;
+    }
+
+    // Insertar objetos y guardar sus límites actuales.
+    for (GameObject* object : staticObjects)
+    {
+        if (octree.Insert(object))
+        {
+           
+        }
+    }
+
+    LOG("Octree created: %d", octree.IsCreated());
+    LOG("Octree object count: %u", octree.GetObjectCount());
+
+    LOG(
+        "Octree rebuilt: %u static objects",
+        octree.GetObjectCount()
+    );
+}
+
+
+
+// ============================================================
+// GET OCTREE
+// ============================================================
+
+const Octree& Scene::GetOctree() const
+{
+    return octree;
+}
+
+Octree& Scene::GetOctree()
+{
+    return octree;
 }

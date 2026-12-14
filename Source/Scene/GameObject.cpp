@@ -255,6 +255,8 @@ GameObject* GameObject::Duplicate(GameObject* newParent)
 
 void GameObject::CopyComponentsTo(GameObject& target)
 {
+    target.SetStatic(IsStatic());
+
     for (const auto& component : components)
     {
         if (!component)
@@ -512,6 +514,7 @@ nlohmann::json GameObject::Serialize() const
     data["UID"] = uid;
     data["Name"] = name;
     data["Active"] = active;
+    data["Static"] = isStatic;
 
     // Serializar componentes.
     data["Components"] = nlohmann::json::array();
@@ -564,6 +567,19 @@ bool GameObject::Deserialize(const nlohmann::json& data)
 
     name = data["Name"].get<std::string>();
     active = data["Active"].get<bool>();
+    // Recuperar estado estático.
+    // Compatibilidad con escenas antiguas.
+    if (data.contains("Static"))
+    {
+        if (!data["Static"].is_boolean())
+            return false;
+
+        isStatic = data["Static"].get<bool>();
+    }
+    else
+    {
+        isStatic = false;
+    }
 
     // --------------------------------------------------------
     // DESERIALIZAR COMPONENTES
@@ -653,45 +669,79 @@ const AABB& GameObject::GetWorldAABB() const
     return worldAABB;
 }
 
-void GameObject::UpdateWorldAABB()
+// ============================================================
+// SET STATIC
+// ============================================================
+
+void GameObject::SetStatic(bool value)
 {
+    isStatic = value;
+}
+
+// ============================================================
+// IS STATIC
+// ============================================================
+
+bool GameObject::IsStatic() const
+{
+    return isStatic;
+}
+
+const AABB& GameObject::GetOwnWorldAABB() const
+{
+    return ownWorldAABB;
+}
+
+void GameObject::UpdateWorldAABBRecursive()
+{
+    ownWorldAABB.Clear();
     worldAABB.Clear();
 
-    // --------------------------------------------
-    // AABB del MeshRenderer propio
-    // --------------------------------------------
-
     auto* renderer = static_cast<MeshRenderer*>(
-        GetComponent(ComponentType::MeshRenderer)
-        );
+        GetComponent(ComponentType::MeshRenderer));
 
     auto* transform = static_cast<Transform*>(
-        GetComponent(ComponentType::Transform)
-        );
+        GetComponent(ComponentType::Transform));
 
-    if (renderer != nullptr &&
-        transform != nullptr &&
-        renderer->GetLocalBounds().valid)
+    if (renderer && transform && renderer->GetLocalBounds().valid)
     {
-        const glm::mat4 worldMatrix =
-            transform->GetWorldMatrix();
+        ownWorldAABB =
+            renderer->GetLocalBounds().Transformed(transform->GetWorldMatrix());
 
-        const AABB transformedBounds =
-            renderer->GetLocalBounds().Transformed(worldMatrix);
-
-        worldAABB.Encapsulate(transformedBounds);
+        worldAABB.Encapsulate(ownWorldAABB);
     }
-
-    // --------------------------------------------
-    // AABB de los hijos
-    // --------------------------------------------
 
     for (const auto& child : children)
     {
         if (!child)
             continue;
 
-        child->UpdateWorldAABB();
+        child->UpdateWorldAABBRecursive();
         worldAABB.Encapsulate(child->GetWorldAABB());
     }
+}
+
+void GameObject::UpdateAncestorsAABB()
+{
+    GameObject* current = parent;
+
+    while (current)
+    {
+        current->worldAABB.Clear();
+        current->worldAABB.Encapsulate(current->ownWorldAABB);
+
+        for (const auto& child : current->children)
+        {
+            if (child)
+                current->worldAABB.Encapsulate(child->GetWorldAABB());
+        }
+
+        current = current->parent;
+    }
+}
+
+void GameObject::UpdateWorldAABB()
+{
+    UpdateWorldAABBRecursive();
+    UpdateAncestorsAABB();
 }

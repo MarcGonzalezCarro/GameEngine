@@ -62,15 +62,23 @@ public:
     bool AddChild(std::unique_ptr<GameObject> child);
 
     bool IsDescendantOf(GameObject* object) const;
+
     // Activación
     void SetActive(bool active);
     bool IsActive() const;
 
+    // Estado estático
+    void SetStatic(bool value);
+    bool IsStatic() const;
+
     const std::string& GetUID() const;
     bool SetUID(const std::string& newUID);
 
+    const AABB& GetOwnWorldAABB() const;
     const AABB& GetWorldAABB() const;
     void UpdateWorldAABB();
+    void UpdateWorldAABBRecursive();
+    void UpdateAncestorsAABB();
 
 private:
 
@@ -79,6 +87,7 @@ private:
     std::string name;
 
     bool active = true;
+    bool isStatic = false;
 
     GameObject* parent = nullptr;
 
@@ -93,5 +102,6 @@ private:
     bool Deserialize(const nlohmann::json& data);
 
     std::string uid;
+    AABB ownWorldAABB;
     AABB worldAABB;
 };

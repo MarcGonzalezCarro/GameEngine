@@ -39,12 +39,12 @@ add_executable(SuperEngine
     Source/Scene/Scene.cpp
     Source/Scene/GameObject.cpp
     Source/Scene/Component.cpp
+    Source/Scene/Octree.cpp
     Source/Components/Transform.cpp
     Source/Components/MeshRenderer.cpp
     Source/Components/TextureComponent.cpp
     Source/Components/CameraComponent.cpp
-
-
+		
     Include/Engine.h
     Include/Input.h
     Include/Log.h
@@ -64,6 +64,7 @@ add_executable(SuperEngine
     Include/Scene/GameObject.h
     Include/Scene/Component.h
     Include/Scene/AABB.h
+    Include/Scene/Octree.h
     Include/Components/Transform.h
     Include/Components/MeshRenderer.h
     Include/Components/TextureComponent.h

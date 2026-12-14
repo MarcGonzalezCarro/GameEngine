@@ -8,6 +8,7 @@
 
 #include "Module.h"
 #include "Scene/GameObject.h"
+#include "Scene/Octree.h"
 
 class ResourceManager;
 // ============================================================
@@ -60,6 +61,11 @@ public:
 
     bool BeginPlay();
     bool RestorePlayState();
+
+    // Octree
+    void RebuildOctree();
+    const Octree& GetOctree() const;
+    Octree& GetOctree();
 private:
 
     // Objetos raíz de la escena
@@ -74,4 +80,12 @@ private:
 
     nlohmann::json playSnapshot;
     bool hasPlaySnapshot = false;
+
+    // Octree
+    Octree octree;
+    
+    void CollectStaticObjects(
+        GameObject* object,
+        std::vector<GameObject*>& objects
+    ) const;
 };

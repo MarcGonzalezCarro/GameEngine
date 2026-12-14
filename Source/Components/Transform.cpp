@@ -30,17 +30,35 @@ const glm::vec3& Transform::GetScale() const
 
 void Transform::SetPosition(const glm::vec3& value)
 {
+    if (position == value)
+        return;
+
     position = value;
+
+    if (owner)
+        owner->UpdateWorldAABB();
 }
 
 void Transform::SetRotation(const glm::vec3& degrees)
 {
+    if (rotation == degrees)
+        return;
+
     rotation = degrees;
+
+    if (owner)
+        owner->UpdateWorldAABB();
 }
 
 void Transform::SetScale(const glm::vec3& value)
 {
+    if (scale == value)
+        return;
+
     scale = value;
+
+    if (owner)
+        owner->UpdateWorldAABB();
 }
 
 glm::mat4 Transform::GetLocalMatrix() const
@@ -86,8 +104,10 @@ void Transform::SetLocalMatrix(const glm::mat4& matrix)
         perspective
     );
 
-    // Convertir el quaternion a Euler en grados.
     rotation = glm::degrees(glm::eulerAngles(quaternion));
+
+    if (owner)
+        owner->UpdateWorldAABB();
 }
 
 

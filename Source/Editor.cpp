@@ -4,6 +4,7 @@
 #include "Scene/Scene.h"
 #include "Scene/GameObject.h"
 #include "Scene/Component.h"
+#include "Scene/Octree.h"
 #include "Components/Transform.h"
 #include "Components/MeshRenderer.h"
 #include "Components/TextureComponent.h"
@@ -725,6 +726,7 @@ namespace
     GameObject* RaycastScene(
         GameObject* sceneRoot,
         ResourceManager& resourceManager,
+        const Octree& octree,
         const PickingRay& ray)
     {
         if (sceneRoot == nullptr)
@@ -735,53 +737,112 @@ namespace
 
         std::vector<PickingCandidate> candidates;
 
-        // 1. Recopilar objetos que tienen MeshRenderer
-        //    y cuyo AABB intersecta el rayo.
+        // Añade un objeto como candidato si su AABB propio
+        // intersecta el rayo.
+        auto addCandidate = [&](GameObject* object)
+            {
+                if (object == nullptr || !object->IsActive())
+                    return;
 
-        std::function<void(GameObject&)> collectCandidates;
+                auto* renderer = static_cast<MeshRenderer*>(
+                    object->GetComponent(ComponentType::MeshRenderer)
+                    );
 
-        collectCandidates = [&](GameObject& object)
+                if (renderer == nullptr ||
+                    !renderer->IsActive() ||
+                    !renderer->HasMesh())
+                {
+                    return;
+                }
+
+                const std::size_t meshIndex =
+                    renderer->GetMeshIndex();
+
+                if (meshIndex >= meshes.size())
+                    return;
+
+                const AABB& bounds = object->GetOwnWorldAABB();
+
+                if (!bounds.valid)
+                    return;
+
+                float distance = 0.0f;
+
+                if (IntersectRayAABB(ray, bounds, distance))
+                {
+                    candidates.push_back({
+                        object,
+                        distance
+                        });
+                }
+            };
+
+        // --------------------------------------------------------
+        // 1. OBJETOS STATIC: consultar el Octree.
+        // --------------------------------------------------------
+
+        if (octree.IsCreated())
+        {
+            std::vector<GameObject*> staticCandidates;
+
+            octree.QueryRay(
+                ray.origin,
+                ray.direction,
+                staticCandidates
+            );
+
+            for (GameObject* object : staticCandidates)
+                addCandidate(object);
+        }
+
+        // --------------------------------------------------------
+        // 2. OBJETOS DYNAMIC: recorrer la jerarquía.
+        // --------------------------------------------------------
+
+        std::function<void(GameObject&)> collectDynamic;
+
+        collectDynamic = [&](GameObject& object)
             {
                 if (!object.IsActive())
                     return;
 
-                auto* renderer = static_cast<MeshRenderer*>(
-                    object.GetComponent(ComponentType::MeshRenderer)
-                    );
-
-                if (renderer != nullptr &&
-                    renderer->IsActive() &&
-                    renderer->HasMesh())
-                {
-                    const std::size_t meshIndex =
-                        renderer->GetMeshIndex();
-
-                    if (meshIndex < meshes.size() &&
-                        object.GetWorldAABB().valid)
-                    {
-                        float aabbDistance = 0.0f;
-
-                        if (IntersectRayAABB(
-                            ray,
-                            object.GetWorldAABB(),
-                            aabbDistance))
-                        {
-                            candidates.push_back({
-                                &object,
-                                aabbDistance
-                                });
-                        }
-                    }
-                }
+                if (!object.IsStatic())
+                    addCandidate(&object);
 
                 for (const auto& child : object.GetChildren())
                 {
                     if (child)
-                        collectCandidates(*child);
+                        collectDynamic(*child);
                 }
             };
 
-        collectCandidates(*sceneRoot);
+        if (octree.IsCreated())
+        {
+            // Los estáticos ya vienen del Octree.
+            collectDynamic(*sceneRoot);
+        }
+        else
+        {
+            // Si todavía no hay Octree, hacemos picking
+            // convencional para todos los objetos.
+            std::function<void(GameObject&)> collectAll;
+
+            collectAll = [&](GameObject& object)
+                {
+                    if (!object.IsActive())
+                        return;
+
+                    addCandidate(&object);
+
+                    for (const auto& child : object.GetChildren())
+                    {
+                        if (child)
+                            collectAll(*child);
+                    }
+                };
+
+            collectAll(*sceneRoot);
+        }
 
         // 2. Ordenar candidatos por distancia al AABB.
 
@@ -2061,6 +2122,7 @@ void Editor::DrawSceneWindow()
                         selectedObject = RaycastScene(
                             sceneRoot,
                             *engine.resourceManager,
+                            engine.scene->GetOctree(),
                             ray
                         );
 
@@ -3180,6 +3242,11 @@ void Editor::DrawConfiguration()
                 "Normal Color",
                 glm::value_ptr(render.normalColor)
             );
+
+            ImGui::Checkbox(
+                "Debug Draw Octree",
+                &render.debugDrawOctree
+            );
         }
 
         ImGui::Separator();
@@ -3624,6 +3691,13 @@ void Editor::DrawInspector()
     if (ImGui::Checkbox("Active", &objectActive))
     {
         selectedObject->SetActive(objectActive);
+    }
+
+    bool objectStatic = selectedObject->IsStatic();
+
+    if (ImGui::Checkbox("Static", &objectStatic))
+    {
+        selectedObject->SetStatic(objectStatic);
     }
 
     ImGui::TextDisabled(
