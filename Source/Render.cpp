@@ -505,6 +505,15 @@ bool Render::Awake()
         return false;
     }
 
+    selectionOutlineShaderProgram =
+        CompileSelectionOutlineShader();
+
+    if (selectionOutlineShaderProgram == 0)
+    {
+        LOG("Could not initialize selection outline shader");
+        return false;
+    }
+
     //// ========================================================
     //// FIN AWAKE
     //// ========================================================
@@ -797,6 +806,53 @@ MeshGPU Render::UploadMesh(const Mesh& mesh)
     }
 
     // ========================================================
+// GEOMETRÍA PARA SELECTION OUTLINE
+// ========================================================
+
+    std::vector<float> outlineVertices;
+
+    outlineVertices.reserve(
+        mesh.num_indices * 6
+    );
+
+    for (GLuint i = 0; i + 2 < mesh.num_indices; i += 3)
+    {
+        const GLuint indices[3] =
+        {
+            mesh.indices[i],
+            mesh.indices[i + 1],
+            mesh.indices[i + 2]
+        };
+
+        for (GLuint index : indices)
+        {
+            if (index >= mesh.num_vertices)
+                continue;
+
+            glm::vec3 position(
+                mesh.vertices[index * 5],
+                mesh.vertices[index * 5 + 1],
+                mesh.vertices[index * 5 + 2]
+            );
+
+            glm::vec3 normal = accumulatedNormals[index];
+
+            if (glm::dot(normal, normal) < 0.000001f)
+                continue;
+
+            normal = glm::normalize(normal);
+
+            outlineVertices.insert(
+                outlineVertices.end(),
+                {
+                    position.x, position.y, position.z,
+                    normal.x, normal.y, normal.z
+                }
+            );
+        }
+    }
+
+    // ========================================================
     // CREAR VAO Y VBO DE LAS NORMALES
     // ========================================================
 
@@ -877,6 +933,59 @@ MeshGPU Render::UploadMesh(const Mesh& mesh)
         gpuMesh.diffuseColor.b,
         gpuMesh.textureID
     );
+
+    // ========================================================
+// CREAR BUFFERS DEL OUTLINE
+// ========================================================
+
+    if (!outlineVertices.empty())
+    {
+        gpuMesh.outlineVertexCount =
+            static_cast<GLsizei>(outlineVertices.size() / 6);
+
+        glGenVertexArrays(1, &gpuMesh.outlineVAO);
+        glGenBuffers(1, &gpuMesh.outlineVBO);
+
+        glBindVertexArray(gpuMesh.outlineVAO);
+
+        glBindBuffer(GL_ARRAY_BUFFER, gpuMesh.outlineVBO);
+
+        glBufferData(
+            GL_ARRAY_BUFFER,
+            outlineVertices.size() * sizeof(float),
+            outlineVertices.data(),
+            GL_STATIC_DRAW
+        );
+
+        const GLsizei stride = 6 * sizeof(float);
+
+        // Position
+        glVertexAttribPointer(
+            0,
+            3,
+            GL_FLOAT,
+            GL_FALSE,
+            stride,
+            nullptr
+        );
+
+        glEnableVertexAttribArray(0);
+
+        // Normal
+        glVertexAttribPointer(
+            1,
+            3,
+            GL_FLOAT,
+            GL_FALSE,
+            stride,
+            reinterpret_cast<void*>(3 * sizeof(float))
+        );
+
+        glEnableVertexAttribArray(1);
+
+        glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+    }
 
     return gpuMesh;
 }
@@ -965,6 +1074,21 @@ void Render::DeleteMesh(MeshGPU& mesh)
         mesh.vertexNormalVAO = 0;
     }
 
+    // Selection outline
+
+    if (mesh.outlineVBO != 0)
+    {
+        glDeleteBuffers(1, &mesh.outlineVBO);
+        mesh.outlineVBO = 0;
+    }
+
+    if (mesh.outlineVAO != 0)
+    {
+        glDeleteVertexArrays(1, &mesh.outlineVAO);
+        mesh.outlineVAO = 0;
+    }
+
+    mesh.outlineVertexCount = 0;
     mesh.faceNormalVertexCount = 0;
     mesh.vertexNormalVertexCount = 0;
 
@@ -1549,6 +1673,19 @@ bool Render::PostUpdate()
                 );
             }
 
+            // ====================================================
+            // SELECTION OUTLINE
+            // ====================================================
+
+            if (selectedObject != nullptr)
+            {
+                DrawSelectionOutline(
+                    selectedObject,
+                    view,
+                    projection
+                );
+            }
+
             // Restaurar estado de profundidad.
             if (depthTestEnabled)
                 glEnable(GL_DEPTH_TEST);
@@ -1809,8 +1946,6 @@ bool Render::CleanUp()
 
     textureOverrides.clear();
 
-    textureOverrides.clear();
-
     if (aabbVBO != 0)
     {
         glDeleteBuffers(1, &aabbVBO);
@@ -1821,6 +1956,12 @@ bool Render::CleanUp()
     {
         glDeleteVertexArrays(1, &aabbVAO);
         aabbVAO = 0;
+    }
+
+    if (selectionOutlineShaderProgram != 0)
+    {
+        glDeleteProgram(selectionOutlineShaderProgram);
+        selectionOutlineShaderProgram = 0;
     }
 
     return ret;
@@ -2660,7 +2801,442 @@ void Render::DrawFrustum(
         glDisable(GL_DEPTH_TEST);
 }
 
+GLuint Render::CompileSelectionOutlineShader()
+{
+    const char* vertexSource = R"(
+        #version 330 core
 
+        layout(location = 0) in vec3 aPosition;
+        layout(location = 1) in vec3 aNormal;
+
+        uniform mat4 model;
+        uniform mat4 view;
+        uniform mat4 projection;
+
+        uniform vec2 viewportSize;
+        uniform float outlineWidth;
+
+        void main()
+        {
+            vec4 viewPosition =
+                view * model * vec4(aPosition, 1.0);
+
+            mat3 normalMatrix =
+                transpose(inverse(mat3(view * model)));
+
+            vec3 normalView =
+                normalize(normalMatrix * aNormal);
+
+            vec4 clipPosition =
+                projection * viewPosition;
+
+            vec4 projectedNormal =
+                projection * vec4(normalView, 0.0);
+
+            vec2 direction = projectedNormal.xy;
+
+            float directionLength = length(direction);
+
+            if (directionLength > 0.00001)
+            {
+                direction /= directionLength;
+
+                clipPosition.xy +=
+                    direction *
+                    (outlineWidth * 2.0 / viewportSize) *
+                    clipPosition.w;
+            }
+
+            gl_Position = clipPosition;
+        }
+    )";
+
+    const char* fragmentSource = R"(
+        #version 330 core
+
+        out vec4 FragColor;
+
+        void main()
+        {
+            FragColor = vec4(1.0, 0.45, 0.05, 1.0);
+        }
+    )";
+
+    GLuint vertexShader =
+        CompileShader(GL_VERTEX_SHADER, vertexSource);
+
+    GLuint fragmentShader =
+        CompileShader(GL_FRAGMENT_SHADER, fragmentSource);
+
+    if (vertexShader == 0 || fragmentShader == 0)
+    {
+        if (vertexShader != 0)
+            glDeleteShader(vertexShader);
+
+        if (fragmentShader != 0)
+            glDeleteShader(fragmentShader);
+
+        return 0;
+    }
+
+    GLuint program = glCreateProgram();
+
+    glAttachShader(program, vertexShader);
+    glAttachShader(program, fragmentShader);
+
+    glLinkProgram(program);
+
+    GLint success = GL_FALSE;
+
+    glGetProgramiv(
+        program,
+        GL_LINK_STATUS,
+        &success
+    );
+
+    glDeleteShader(vertexShader);
+    glDeleteShader(fragmentShader);
+
+    if (success == GL_FALSE)
+    {
+        glDeleteProgram(program);
+
+        LOG("Failed to link selection outline shader");
+
+        return 0;
+    }
+
+    return program;
+}
+
+void Render::DrawSelectionOutline(
+    GameObject* object,
+    const glm::mat4& view,
+    const glm::mat4& projection)
+{
+    if (object == nullptr)
+    {
+        
+        return;
+    }
+
+    if (!object->IsActive())
+    {
+        
+        return;
+    }
+
+    if (selectionOutlineShaderProgram == 0)
+    {
+        
+        return;
+    }
+
+    
+
+    // Guardar algunos estados de OpenGL.
+    const GLboolean previousStencil =
+        glIsEnabled(GL_STENCIL_TEST);
+
+    const GLboolean previousCull =
+        glIsEnabled(GL_CULL_FACE);
+
+    GLboolean previousDepthMask = GL_TRUE;
+    GLboolean previousColorMask[4] =
+    {
+        GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE
+    };
+
+    GLint previousCullMode = GL_BACK;
+
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &previousDepthMask);
+    glGetBooleanv(GL_COLOR_WRITEMASK, previousColorMask);
+    glGetIntegerv(GL_CULL_FACE_MODE, &previousCullMode);
+
+    const glm::mat4 viewProjection = projection * view;
+
+    // ====================================================
+    // PASADA 1: MARCAR LA GEOMETRÍA ORIGINAL EN STENCIL
+    // ====================================================
+
+    glEnable(GL_STENCIL_TEST);
+
+    glStencilMask(0xFF);
+
+    glStencilFunc(
+        GL_ALWAYS,
+        1,
+        0xFF
+    );
+
+    glStencilOp(
+        GL_KEEP,
+        GL_KEEP,
+        GL_REPLACE
+    );
+
+    glColorMask(
+        GL_FALSE,
+        GL_FALSE,
+        GL_FALSE,
+        GL_FALSE
+    );
+
+    glDepthMask(GL_FALSE);
+
+    glUseProgram(shaderProgram);
+
+    const GLint mvpLocation =
+        glGetUniformLocation(shaderProgram, "mvp");
+
+    std::function<void(GameObject&)> DrawOriginal;
+
+    DrawOriginal = [&](GameObject& current)
+        {
+            if (!current.IsActive())
+                return;
+
+            Component* transformComponent =
+                current.GetComponent(ComponentType::Transform);
+
+            Component* rendererComponent =
+                current.GetComponent(ComponentType::MeshRenderer);
+
+            
+
+            if (transformComponent != nullptr &&
+                rendererComponent != nullptr)
+            {
+                auto* transform =
+                    static_cast<Transform*>(transformComponent);
+
+                auto* renderer =
+                    static_cast<MeshRenderer*>(rendererComponent);
+
+                const std::size_t meshIndex =
+                    renderer->GetMeshIndex();
+
+                if (renderer->IsActive() &&
+                    renderer->HasMesh() &&
+                    meshIndex < modelMeshes.size())
+                {
+                    
+
+                    const glm::mat4 model =
+                        transform->GetWorldMatrix();
+
+                    const glm::mat4 mvp =
+                        viewProjection * model;
+
+                    glUniformMatrix4fv(
+                        mvpLocation,
+                        1,
+                        GL_FALSE,
+                        glm::value_ptr(mvp)
+                    );
+
+                    DrawMesh(modelMeshes[meshIndex]);
+                }
+            }
+
+            for (const auto& child : current.GetChildren())
+            {
+                if (child)
+                    DrawOriginal(*child);
+            }
+        };
+
+    GLint previousDepthFunc = GL_LESS;
+    glGetIntegerv(GL_DEPTH_FUNC, &previousDepthFunc);
+
+    glDepthFunc(GL_LEQUAL);
+
+    DrawOriginal(*object);
+
+    glDepthFunc(previousDepthFunc);
+
+    // ====================================================
+    // PASADA 2: DIBUJAR LA GEOMETRÍA EXPANDIDA
+    // ====================================================
+
+    glColorMask(
+        GL_TRUE,
+        GL_TRUE,
+        GL_TRUE,
+        GL_TRUE
+    );
+
+    glStencilMask(0x00);
+
+    glStencilFunc(
+        GL_NOTEQUAL,
+        1,
+        0xFF
+    );
+
+    glStencilOp(
+        GL_KEEP,
+        GL_KEEP,
+        GL_KEEP
+    );
+
+    glDepthMask(GL_FALSE);
+
+    glEnable(GL_CULL_FACE);
+    glCullFace(GL_FRONT);
+
+    glUseProgram(selectionOutlineShaderProgram);
+
+    const GLint modelLocation =
+        glGetUniformLocation(
+            selectionOutlineShaderProgram,
+            "model"
+        );
+
+    const GLint viewLocation =
+        glGetUniformLocation(
+            selectionOutlineShaderProgram,
+            "view"
+        );
+
+    const GLint projectionLocation =
+        glGetUniformLocation(
+            selectionOutlineShaderProgram,
+            "projection"
+        );
+
+    const GLint viewportLocation =
+        glGetUniformLocation(
+            selectionOutlineShaderProgram,
+            "viewportSize"
+        );
+
+    const GLint widthLocation =
+        glGetUniformLocation(
+            selectionOutlineShaderProgram,
+            "outlineWidth"
+        );
+
+    glUniformMatrix4fv(
+        viewLocation,
+        1,
+        GL_FALSE,
+        glm::value_ptr(view)
+    );
+
+    glUniformMatrix4fv(
+        projectionLocation,
+        1,
+        GL_FALSE,
+        glm::value_ptr(projection)
+    );
+
+    glUniform2f(
+        viewportLocation,
+        static_cast<float>(sceneWidth),
+        static_cast<float>(sceneHeight)
+    );
+
+    // Grosor del outline en píxeles.
+    glUniform1f(widthLocation, 2.5f);
+
+    std::function<void(GameObject&)> DrawExpanded;
+
+    DrawExpanded = [&](GameObject& current)
+        {
+            if (!current.IsActive())
+                return;
+
+            Component* transformComponent =
+                current.GetComponent(ComponentType::Transform);
+
+            Component* rendererComponent =
+                current.GetComponent(ComponentType::MeshRenderer);
+
+            if (transformComponent != nullptr &&
+                rendererComponent != nullptr)
+            {
+                auto* transform =
+                    static_cast<Transform*>(transformComponent);
+
+                auto* renderer =
+                    static_cast<MeshRenderer*>(rendererComponent);
+
+                const std::size_t meshIndex =
+                    renderer->GetMeshIndex();
+
+                if (renderer->IsActive() &&
+                    renderer->HasMesh() &&
+                    meshIndex < modelMeshes.size())
+                {
+                    const MeshGPU& mesh =
+                        modelMeshes[meshIndex];
+                    
+                    if (mesh.outlineVAO != 0 &&
+                        mesh.outlineVertexCount > 0)
+                    {
+
+                        const glm::mat4 model =
+                            transform->GetWorldMatrix();
+
+                        glUniformMatrix4fv(
+                            modelLocation,
+                            1,
+                            GL_FALSE,
+                            glm::value_ptr(model)
+                        );
+                        
+                        glBindVertexArray(mesh.outlineVAO);
+
+                        glDrawArrays(
+                            GL_TRIANGLES,
+                            0,
+                            mesh.outlineVertexCount
+                        );
+                    }
+                }
+            }
+
+            for (const auto& child : current.GetChildren())
+            {
+                if (child)
+                    DrawExpanded(*child);
+            }
+        };
+
+    DrawExpanded(*object);
+
+    glBindVertexArray(0);
+
+    // ====================================================
+    // RESTAURAR ESTADOS
+    // ====================================================
+
+    glDepthMask(previousDepthMask);
+
+    glColorMask(
+        previousColorMask[0],
+        previousColorMask[1],
+        previousColorMask[2],
+        previousColorMask[3]
+    );
+
+    glStencilMask(0xFF);
+
+    if (previousStencil)
+        glEnable(GL_STENCIL_TEST);
+    else
+        glDisable(GL_STENCIL_TEST);
+
+    glCullFace(previousCullMode);
+
+    if (previousCull)
+        glEnable(GL_CULL_FACE);
+    else
+        glDisable(GL_CULL_FACE);
+
+    glUseProgram(0);
+}
 
 //Framebuffers para el imgui
 //Utilizar stack/LIFO para gameObjects (DFS)

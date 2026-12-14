@@ -45,6 +45,11 @@ struct MeshGPU
     GLuint vertexNormalVAO = 0;
     GLuint vertexNormalVBO = 0;
     GLsizei vertexNormalVertexCount = 0;
+
+    // Selection outline geometry
+    GLuint outlineVAO = 0;
+    GLuint outlineVBO = 0;
+    GLsizei outlineVertexCount = 0;
 };
 
 
@@ -132,6 +137,12 @@ public:
     std::vector<MeshGPU> modelMeshes;
 
     void SetCamera(const Camera* camera);
+
+    void SetSelectedObject(GameObject* object)
+    {
+        selectedObject = object;
+    }
+
 private:
 
     GLuint gridVAO = 0;
@@ -166,6 +177,7 @@ private:
         float aspectRatio,
         const glm::mat4& viewProjection
     );
+    GLuint CompileSelectionOutlineShader();
     void CreateMeshObjects(GameObject& parent, std::size_t firstMesh, std::size_t meshCount);
 
     // Framebuffer del Scene Viewport
@@ -227,4 +239,19 @@ private:
     
     GLuint aabbVAO = 0;
     GLuint aabbVBO = 0;
+
+    // ========================================================
+    // SELECTION OUTLINE
+    // ========================================================
+
+    GameObject* selectedObject = nullptr;
+
+    GLuint selectionOutlineShaderProgram = 0;
+
+    void DrawSelectionOutline(
+        GameObject* object,
+        const glm::mat4& view,
+        const glm::mat4& projection
+    );
+
 };

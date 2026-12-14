@@ -17,6 +17,10 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
+#include "Mesh.h"
+#include "Scene/AABB.h"
+#include <glm/gtc/matrix_inverse.hpp>
+
 #include "ResourceManager.h"
 #include <filesystem>
 #include <fstream>
@@ -549,6 +553,392 @@ namespace
     }
 
 
+    struct PickingRay
+    {
+        glm::vec3 origin;
+        glm::vec3 direction;
+    };
+
+    struct PickingCandidate
+    {
+        GameObject* object = nullptr;
+        float distance = 0.0f;
+    };
+
+    // ------------------------------------------------------------
+    // RAY vs AABB (SLAB METHOD)
+    // ------------------------------------------------------------
+
+    bool IntersectRayAABB(
+        const PickingRay& ray,
+        const AABB& bounds,
+        float& distance)
+    {
+        if (!bounds.valid)
+            return false;
+
+        float tMin = 0.0f;
+        float tMax = std::numeric_limits<float>::max();
+
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            const float origin = ray.origin[axis];
+            const float direction = ray.direction[axis];
+
+            const float minValue = bounds.min[axis];
+            const float maxValue = bounds.max[axis];
+
+            if (std::abs(direction) < 0.000001f)
+            {
+                if (origin < minValue || origin > maxValue)
+                    return false;
+
+                continue;
+            }
+
+            const float inverseDirection = 1.0f / direction;
+
+            float t1 = (minValue - origin) * inverseDirection;
+            float t2 = (maxValue - origin) * inverseDirection;
+
+            if (t1 > t2)
+                std::swap(t1, t2);
+
+            tMin = (std::max)(tMin, t1);
+            tMax = (std::min)(tMax, t2);
+
+            if (tMin > tMax)
+                return false;
+        }
+
+        distance = tMin;
+        return true;
+    }
+
+    // ------------------------------------------------------------
+    // RAY vs TRIANGLE (MÖLLER–TRUMBORE)
+    // ------------------------------------------------------------
+
+    bool IntersectRayTriangle(
+        const PickingRay& ray,
+        const glm::vec3& v0,
+        const glm::vec3& v1,
+        const glm::vec3& v2,
+        float& distance)
+    {
+        const glm::vec3 edge1 = v1 - v0;
+        const glm::vec3 edge2 = v2 - v0;
+
+        const glm::vec3 p = glm::cross(ray.direction, edge2);
+
+        const float determinant = glm::dot(edge1, p);
+
+        if (std::abs(determinant) < 0.000001f)
+            return false;
+
+        const float inverseDeterminant = 1.0f / determinant;
+
+        const glm::vec3 t = ray.origin - v0;
+
+        const float u = glm::dot(t, p) * inverseDeterminant;
+
+        if (u < 0.0f || u > 1.0f)
+            return false;
+
+        const glm::vec3 q = glm::cross(t, edge1);
+
+        const float v = glm::dot(ray.direction, q) * inverseDeterminant;
+
+        if (v < 0.0f || u + v > 1.0f)
+            return false;
+
+        distance = glm::dot(edge2, q) * inverseDeterminant;
+
+        return distance >= 0.0f;
+    }
+
+    // ------------------------------------------------------------
+    // GENERAR RAYO DESDE NDC
+    // ------------------------------------------------------------
+
+    bool CreatePickingRay(
+        float ndcX,
+        float ndcY,
+        const glm::vec3& cameraPosition,
+        const glm::mat4& view,
+        const glm::mat4& projection,
+        PickingRay& ray)
+    {
+        const glm::mat4 inverseVP =
+            glm::inverse(projection * view);
+
+        glm::vec4 nearPoint =
+            inverseVP * glm::vec4(ndcX, ndcY, -1.0f, 1.0f);
+
+        glm::vec4 farPoint =
+            inverseVP * glm::vec4(ndcX, ndcY, 1.0f, 1.0f);
+
+        if (std::abs(nearPoint.w) < 0.000001f ||
+            std::abs(farPoint.w) < 0.000001f)
+        {
+            return false;
+        }
+
+        nearPoint /= nearPoint.w;
+        farPoint /= farPoint.w;
+
+        ray.origin = cameraPosition;
+
+        ray.direction = glm::normalize(
+            glm::vec3(farPoint) - cameraPosition
+        );
+
+        return glm::length(ray.direction) > 0.000001f;
+    }
+
+    // ------------------------------------------------------------
+    // OBTENER RAÍZ DEL MODELO
+    // ------------------------------------------------------------
+
+    GameObject* GetModelRoot(
+        GameObject* object,
+        GameObject* sceneRoot)
+    {
+        if (object == nullptr)
+            return nullptr;
+
+        GameObject* current = object;
+
+        while (current->GetParent() != nullptr &&
+            current->GetParent() != sceneRoot)
+        {
+            current = current->GetParent();
+        }
+
+        return current;
+    }
+
+    // ------------------------------------------------------------
+    // RAYCAST CONTRA TODA LA ESCENA
+    // ------------------------------------------------------------
+
+    GameObject* RaycastScene(
+        GameObject* sceneRoot,
+        ResourceManager& resourceManager,
+        const PickingRay& ray)
+    {
+        if (sceneRoot == nullptr)
+            return nullptr;
+
+        const std::vector<Mesh>& meshes =
+            resourceManager.GetMeshes();
+
+        std::vector<PickingCandidate> candidates;
+
+        // 1. Recopilar objetos que tienen MeshRenderer
+        //    y cuyo AABB intersecta el rayo.
+
+        std::function<void(GameObject&)> collectCandidates;
+
+        collectCandidates = [&](GameObject& object)
+            {
+                if (!object.IsActive())
+                    return;
+
+                auto* renderer = static_cast<MeshRenderer*>(
+                    object.GetComponent(ComponentType::MeshRenderer)
+                    );
+
+                if (renderer != nullptr &&
+                    renderer->IsActive() &&
+                    renderer->HasMesh())
+                {
+                    const std::size_t meshIndex =
+                        renderer->GetMeshIndex();
+
+                    if (meshIndex < meshes.size() &&
+                        object.GetWorldAABB().valid)
+                    {
+                        float aabbDistance = 0.0f;
+
+                        if (IntersectRayAABB(
+                            ray,
+                            object.GetWorldAABB(),
+                            aabbDistance))
+                        {
+                            candidates.push_back({
+                                &object,
+                                aabbDistance
+                                });
+                        }
+                    }
+                }
+
+                for (const auto& child : object.GetChildren())
+                {
+                    if (child)
+                        collectCandidates(*child);
+                }
+            };
+
+        collectCandidates(*sceneRoot);
+
+        // 2. Ordenar candidatos por distancia al AABB.
+
+        std::sort(
+            candidates.begin(),
+            candidates.end(),
+            [](const PickingCandidate& a,
+                const PickingCandidate& b)
+            {
+                return a.distance < b.distance;
+            }
+        );
+
+        // 3. Comprobar los triángulos de cada candidato.
+
+        float closestDistance =
+            std::numeric_limits<float>::max();
+
+        GameObject* closestObject = nullptr;
+
+        for (const PickingCandidate& candidate : candidates)
+        {
+            if (candidate.distance > closestDistance)
+                break;
+
+            GameObject* object = candidate.object;
+
+            auto* renderer = static_cast<MeshRenderer*>(
+                object->GetComponent(ComponentType::MeshRenderer)
+                );
+
+            auto* transform = static_cast<Transform*>(
+                object->GetComponent(ComponentType::Transform)
+                );
+
+            if (renderer == nullptr || transform == nullptr)
+                continue;
+
+            const std::size_t meshIndex =
+                renderer->GetMeshIndex();
+
+            if (meshIndex >= meshes.size())
+                continue;
+
+            const Mesh& mesh = meshes[meshIndex];
+
+            if (mesh.vertices == nullptr ||
+                mesh.indices == nullptr ||
+                mesh.num_indices < 3)
+            {
+                continue;
+            }
+
+            const glm::mat4 worldMatrix =
+                transform->GetWorldMatrix();
+
+            const float determinant =
+                glm::determinant(worldMatrix);
+
+            if (std::abs(determinant) < 0.000001f)
+                continue;
+
+            const glm::mat4 inverseWorld =
+                glm::inverse(worldMatrix);
+
+            // Transformar el rayo a espacio local.
+            // La dirección NO se normaliza: así se conserva
+            // el parámetro de intersección al transformar el punto.
+
+            PickingRay localRay;
+
+            localRay.origin = glm::vec3(
+                inverseWorld * glm::vec4(ray.origin, 1.0f)
+            );
+
+            localRay.direction = glm::vec3(
+                inverseWorld * glm::vec4(ray.direction, 0.0f)
+            );
+
+            for (GLuint i = 0; i + 2 < mesh.num_indices; i += 3)
+            {
+                const GLuint index0 = mesh.indices[i];
+                const GLuint index1 = mesh.indices[i + 1];
+                const GLuint index2 = mesh.indices[i + 2];
+
+                if (index0 >= mesh.num_vertices ||
+                    index1 >= mesh.num_vertices ||
+                    index2 >= mesh.num_vertices)
+                {
+                    continue;
+                }
+
+                // Formato del vértice: X, Y, Z, U, V.
+                const glm::vec3 v0(
+                    mesh.vertices[index0 * 5],
+                    mesh.vertices[index0 * 5 + 1],
+                    mesh.vertices[index0 * 5 + 2]
+                );
+
+                const glm::vec3 v1(
+                    mesh.vertices[index1 * 5],
+                    mesh.vertices[index1 * 5 + 1],
+                    mesh.vertices[index1 * 5 + 2]
+                );
+
+                const glm::vec3 v2(
+                    mesh.vertices[index2 * 5],
+                    mesh.vertices[index2 * 5 + 1],
+                    mesh.vertices[index2 * 5 + 2]
+                );
+
+                float localDistance = 0.0f;
+
+                if (!IntersectRayTriangle(
+                    localRay,
+                    v0,
+                    v1,
+                    v2,
+                    localDistance))
+                {
+                    continue;
+                }
+
+                const glm::vec3 localHit =
+                    localRay.origin +
+                    localRay.direction * localDistance;
+
+                const glm::vec3 worldHit =
+                    glm::vec3(
+                        worldMatrix * glm::vec4(localHit, 1.0f)
+                    );
+
+                // Comparar distancias en espacio global.
+                const float worldDistance =
+                    glm::dot(
+                        worldHit - ray.origin,
+                        ray.direction
+                    );
+
+                if (worldDistance >= 0.0f &&
+                    worldDistance < closestDistance)
+                {
+                    closestDistance = worldDistance;
+
+                    // Seleccionar el padre que representa
+                    // el modelo completo.
+                    closestObject = GetModelRoot(
+                        object,
+                        sceneRoot
+                    );
+                }
+            }
+        }
+
+        return closestObject;
+    }
+
 }
 
 Editor::Editor() : Module()
@@ -806,6 +1196,17 @@ bool Editor::PostUpdate()
 
     if (showTime)
         DrawTimeWindow();
+
+    // ----------------------------------------------------
+    // ACTUALIZAR SELECTION HIGHLIGHT
+    // ----------------------------------------------------
+
+    auto& engine = Engine::GetInstance();
+
+    if (engine.render != nullptr)
+    {
+        engine.render->SetSelectedObject(selectedObject);
+    }
 
     ImGui::Render();
 
@@ -1397,6 +1798,10 @@ void Editor::DrawSceneWindow()
             ImVec2(1.0f, 0.0f)
         );
 
+        const ImVec2 imageMin = ImGui::GetItemRectMin();
+        const ImVec2 imageMax = ImGui::GetItemRectMax();
+        const bool imageHovered = ImGui::IsItemHovered();
+
         // ========================================================
         // ASSET DRAG & DROP
         // ========================================================
@@ -1531,6 +1936,155 @@ void Editor::DrawSceneWindow()
 
             ImGui::EndDragDropTarget();
         }
+
+
+        // ========================================================
+        // MOUSE PICKING
+        // ========================================================
+
+        const bool leftClicked =
+            ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+
+        if (leftClicked && imageHovered)
+        {
+            LOG("PICKING: Click detected on Scene viewport");
+
+            if (engine.scene == nullptr)
+            {
+                LOG("PICKING ERROR: Scene is nullptr");
+            }
+            else if (engine.resourceManager == nullptr)
+            {
+                LOG("PICKING ERROR: ResourceManager is nullptr");
+            }
+            else if (ImGui::IsKeyDown(ImGuiKey_LeftAlt) ||
+                ImGui::IsKeyDown(ImGuiKey_RightAlt))
+            {
+                LOG("PICKING: Alt pressed, ignoring click");
+            }
+            else
+            {
+                const ImVec2 mouse = ImGui::GetIO().MousePos;
+
+                const float imageWidth = imageMax.x - imageMin.x;
+                const float imageHeight = imageMax.y - imageMin.y;
+
+                if (imageWidth > 0.0f && imageHeight > 0.0f)
+                {
+                    // Coordenadas normalizadas dentro de la imagen.
+                    const float normalizedX =
+                        (mouse.x - imageMin.x) / imageWidth;
+
+                    const float normalizedY =
+                        (mouse.y - imageMin.y) / imageHeight;
+
+                    // Convertir de [0,1] a NDC [-1,1].
+                    const float ndcX = normalizedX * 2.0f - 1.0f;
+                    const float ndcY = 1.0f - normalizedY * 2.0f;
+
+                    glm::mat4 view;
+                    glm::mat4 projection;
+                    glm::vec3 cameraPosition;
+
+                    CameraComponent* activeCamera = nullptr;
+
+                    // Render.cpp utiliza la primera cámara activa
+                    // cuando estamos en Play Mode.
+                    std::function<void(GameObject&)> findCamera;
+
+                    findCamera = [&](GameObject& object)
+                        {
+                            if (!object.IsActive() || activeCamera != nullptr)
+                                return;
+
+                            for (const auto& component : object.GetComponents())
+                            {
+                                if (component &&
+                                    component->GetType() == ComponentType::Camera &&
+                                    component->IsActive())
+                                {
+                                    activeCamera =
+                                        static_cast<CameraComponent*>(component.get());
+
+                                    break;
+                                }
+                            }
+
+                            for (const auto& child : object.GetChildren())
+                            {
+                                if (child && activeCamera == nullptr)
+                                    findCamera(*child);
+                            }
+                        };
+
+                    const auto& roots = engine.scene->GetRootObjects();
+
+                    for (const auto& root : roots)
+                    {
+                        if (root && activeCamera == nullptr)
+                            findCamera(*root);
+                    }
+
+#ifdef SUPERENGINE_GAME_MODE
+                    const bool useSceneCamera = true;
+#else
+                    const bool useSceneCamera =
+                        engine.timeManager.IsPlaying();
+#endif
+
+                    if (useSceneCamera && activeCamera != nullptr)
+                    {
+                        view = activeCamera->GetViewMatrix();
+                        projection = activeCamera->GetProjectionMatrix();
+                        cameraPosition = activeCamera->GetWorldPosition();
+                    }
+                    else
+                    {
+                        view = engine.editorCamera.GetViewMatrix();
+                        projection = engine.editorCamera.GetProjectionMatrix();
+                        cameraPosition = engine.editorCamera.position;
+                    }
+
+                    PickingRay ray;
+
+                    if (CreatePickingRay(
+                        ndcX,
+                        ndcY,
+                        cameraPosition,
+                        view,
+                        projection,
+                        ray))
+                    {
+                        GameObject* sceneRoot =
+                            roots.empty() ? nullptr : roots.front().get();
+
+                        selectedObject = RaycastScene(
+                            sceneRoot,
+                            *engine.resourceManager,
+                            ray
+                        );
+
+                        if (selectedObject != nullptr)
+                        {
+                            LOG(
+                                "PICKING SUCCESS: Selected %s",
+                                selectedObject->GetName().c_str()
+                            );
+                        }
+                        else
+                        {
+                            LOG("PICKING: Raycast did not hit any GameObject");
+                        }
+                    }
+                    else
+                    {
+                        selectedObject = nullptr;
+                    }
+                }
+            }
+        }
+
+
     }
 
     ImGui::End();
@@ -3607,6 +4161,12 @@ void Editor::CreatePrimitive(const std::string& primitiveName)
     GameObject& object =
         engine.scene->CreateGameObject(primitiveName);
 
+    // Asegurar que el GameObject tiene Transform.
+    if (object.GetComponent(ComponentType::Transform) == nullptr)
+    {
+        object.CreateComponent(ComponentType::Transform);
+    }
+
     Component& component =
         object.CreateComponent(ComponentType::MeshRenderer);
 
@@ -3615,6 +4175,64 @@ void Editor::CreatePrimitive(const std::string& primitiveName)
 
     meshRenderer->SetModelReference(meshGUID, 0);
     meshRenderer->SetMeshIndex(meshIndex);
+
+    // --------------------------------------------------------
+    // CALCULAR AABB LOCAL DEL MESH
+    // --------------------------------------------------------
+
+    const auto& meshes = engine.resourceManager->GetMeshes();
+
+    if (meshIndex < meshes.size())
+    {
+        const Mesh& storedMesh = meshes[meshIndex];
+
+        AABB localBounds;
+        localBounds.Clear();
+
+        if (storedMesh.vertices != nullptr &&
+            storedMesh.num_vertices > 0)
+        {
+            for (GLuint vertex = 0;
+                vertex < storedMesh.num_vertices;
+                ++vertex)
+            {
+                const std::size_t offset =
+                    static_cast<std::size_t>(vertex) * 5;
+
+                const glm::vec3 position(
+                    storedMesh.vertices[offset],
+                    storedMesh.vertices[offset + 1],
+                    storedMesh.vertices[offset + 2]
+                );
+
+                localBounds.Encapsulate(position);
+            }
+        }
+
+        meshRenderer->SetLocalBounds(localBounds);
+
+        LOG(
+            "Primitive AABB: %s | Valid: %s",
+            primitiveName.c_str(),
+            localBounds.valid ? "YES" : "NO"
+        );
+
+        object.UpdateWorldAABB();
+
+        const AABB& worldBounds = object.GetWorldAABB();
+
+        LOG(
+            "PRIMITIVE WORLD AABB: %s | Valid: %s",
+            primitiveName.c_str(),
+            worldBounds.valid ? "YES" : "NO"
+        );
+
+    }
+    else
+    {
+        LOG("ERROR: Invalid mesh index for primitive: %s",
+            primitiveName.c_str());
+    }
 
     // --------------------------------------------------------
     // SELECCIONAR OBJETO

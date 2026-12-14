@@ -1231,6 +1231,43 @@ bool ResourceManager::LoadModel(const char* file_path)
 
         meshRenderer->SetModelReference(modelGUID, i);
         meshRenderer->SetMeshIndex(meshIndex);
+
+        // --------------------------------------------------------
+        // CALCULAR AABB LOCAL DEL MESH
+        // --------------------------------------------------------
+
+        const Mesh& storedMesh = meshes[meshIndex];
+
+        AABB localBounds;
+        localBounds.Clear();
+
+        if (storedMesh.vertices != nullptr &&
+            storedMesh.num_vertices > 0)
+        {
+            for (GLuint vertex = 0;
+                vertex < storedMesh.num_vertices;
+                ++vertex)
+            {
+                const std::size_t offset =
+                    static_cast<std::size_t>(vertex) * 5;
+
+                const glm::vec3 position(
+                    storedMesh.vertices[offset],
+                    storedMesh.vertices[offset + 1],
+                    storedMesh.vertices[offset + 2]
+                );
+
+                localBounds.Encapsulate(position);
+            }
+        }
+
+        meshRenderer->SetLocalBounds(localBounds);
+
+        LOG(
+            "Mesh local bounds: %s | Valid: %s",
+            storedMesh.name.c_str(),
+            localBounds.valid ? "YES" : "NO"
+        );
     }
 
     // ========================================================
@@ -1301,19 +1338,14 @@ bool ResourceManager::LoadModelFromLibrary(
         LOG("ERROR: Invalid model GUID: %s", modelGUID.c_str());
         return false;
     }
+
     // --------------------------------------------------------
-// OBTENER ESCENA ACTIVA
-// --------------------------------------------------------
+    // OBTENER ESCENA ACTIVA
+    // --------------------------------------------------------
 
     auto engineScene = Engine::GetInstance().scene;
 
     if (!engineScene)
-    {
-        LOG("ERROR: No active Scene available");
-        return false;
-    }
-
-    if (engineScene == nullptr)
     {
         LOG("ERROR: No active Scene available");
         return false;
@@ -1383,6 +1415,40 @@ bool ResourceManager::LoadModelFromLibrary(
                 meshRenderer->SetModelReference(modelGUID, i);
                 meshRenderer->SetMeshIndex(meshIndex);
 
+                // ------------------------------------------------
+                // CALCULAR AABB LOCAL DEL MESH
+                // ------------------------------------------------
+
+                AABB localBounds;
+                localBounds.Clear();
+
+                if (mesh.vertices != nullptr && mesh.num_vertices > 0)
+                {
+                    for (GLuint vertex = 0;
+                        vertex < mesh.num_vertices;
+                        ++vertex)
+                    {
+                        const std::size_t offset =
+                            static_cast<std::size_t>(vertex) * 5;
+
+                        glm::vec3 position(
+                            mesh.vertices[offset],
+                            mesh.vertices[offset + 1],
+                            mesh.vertices[offset + 2]
+                        );
+
+                        localBounds.Encapsulate(position);
+                    }
+                }
+
+                meshRenderer->SetLocalBounds(localBounds);
+
+                LOG(
+                    "Mesh local bounds: %s | Valid: %s",
+                    mesh.name.c_str(),
+                    localBounds.valid ? "YES" : "NO"
+                );
+
                 LOG(
                     "Created MeshRenderer: %s | Submesh: %zu | Mesh index: %zu",
                     mesh.name.c_str(),
@@ -1391,14 +1457,26 @@ bool ResourceManager::LoadModelFromLibrary(
                 );
             }
 
+            // ----------------------------------------------------
+            // ACTUALIZAR AABB DEL MODELO
+            // ----------------------------------------------------
+
+            modelObject.UpdateWorldAABB();
+
             LOG(
                 "Model instance created successfully: %s | Children: %zu",
                 modelName.c_str(),
                 registeredMeshes.size()
             );
 
+            LOG(
+                "Model world AABB valid: %s",
+                modelObject.GetWorldAABB().valid ? "YES" : "NO"
+            );
+
             return true;
         };
+
     // --------------------------------------------------------
     // COMPROBAR SI EL MODELO YA ESTÁ CARGADO
     // --------------------------------------------------------
@@ -1764,7 +1842,6 @@ bool ResourceManager::LoadModelFromLibrary(
 
     // Crear la instancia del modelo en la escena.
     return InstantiateModel();
-
 }
 
 
