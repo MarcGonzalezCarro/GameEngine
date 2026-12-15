@@ -767,7 +767,8 @@ bool ResourceManager::LoadModel(const char* file_path)
     const aiScene* scene = aiImportFile(
         file_path,
         aiProcessPreset_TargetRealtime_MaxQuality |
-        aiProcess_Triangulate
+        aiProcess_Triangulate |
+        aiProcess_TransformUVCoords
     );
 
     if (scene == nullptr)
@@ -1028,52 +1029,78 @@ bool ResourceManager::LoadModel(const char* file_path)
         );
 
 
+
         // ====================================================
         // ÍNDICES
         // ====================================================
 
         if (ai_mesh->HasFaces())
         {
-            mesh.num_indices =
-                ai_mesh->mNumFaces * 3;
+            std::vector<GLuint> indices;
 
-            mesh.indices =
-                new GLuint[mesh.num_indices];
-
-
-            for (GLuint j = 0;
-                j < ai_mesh->mNumFaces;
-                ++j)
+            for (GLuint j = 0; j < ai_mesh->mNumFaces; ++j)
             {
-                const aiFace& face =
-                    ai_mesh->mFaces[j];
+                const aiFace& face = ai_mesh->mFaces[j];
 
-
-                if (face.mNumIndices != 3)
+                if (face.mNumIndices < 3)
                 {
                     LOG(
-                        "WARNING: Mesh %d face %d has %d indices",
+                        "WARNING: Mesh %d face %d ignored: only %d indices",
                         i,
                         j,
                         face.mNumIndices
                     );
 
-                    // Evitamos dejar basura en el buffer
-                    mesh.indices[j * 3 + 0] = 0;
-                    mesh.indices[j * 3 + 1] = 0;
-                    mesh.indices[j * 3 + 2] = 0;
+                    continue;
+                }
+
+                // Comprobar que todos los índices apuntan
+                // a vértices existentes.
+                bool validFace = true;
+
+                for (GLuint k = 0; k < face.mNumIndices; ++k)
+                {
+                    if (face.mIndices[k] >= ai_mesh->mNumVertices)
+                    {
+                        validFace = false;
+                        break;
+                    }
+                }
+
+                if (!validFace)
+                {
+                    LOG(
+                        "WARNING: Mesh %d face %d has invalid vertex indices",
+                        i,
+                        j
+                    );
 
                     continue;
                 }
 
-
-                memcpy(
-                    &mesh.indices[j * 3],
-                    face.mIndices,
-                    3 * sizeof(GLuint)
-                );
+                // Triangular la cara mediante triangle fan.
+                // Para triángulos normales genera exactamente
+                // el mismo resultado.
+                for (GLuint k = 1; k < face.mNumIndices - 1; ++k)
+                {
+                    indices.push_back(face.mIndices[0]);
+                    indices.push_back(face.mIndices[k]);
+                    indices.push_back(face.mIndices[k + 1]);
+                }
             }
 
+            mesh.num_indices = static_cast<GLuint>(indices.size());
+
+            if (mesh.num_indices > 0)
+            {
+                mesh.indices = new GLuint[mesh.num_indices];
+
+                memcpy(
+                    mesh.indices,
+                    indices.data(),
+                    mesh.num_indices * sizeof(GLuint)
+                );
+            }
 
             LOG(
                 "Mesh %d with %d indices",
@@ -1083,11 +1110,9 @@ bool ResourceManager::LoadModel(const char* file_path)
         }
         else
         {
-            LOG(
-                "WARNING: Mesh %d has no faces",
-                i
-            );
+            LOG("WARNING: Mesh %d has no faces", i);
         }
+
 
         // ========================================================
         // MATERIAL / TEXTURA

@@ -33,7 +33,9 @@ bool ModelImporter::ImportModel(
     const aiScene* importedScene = aiImportFile(
         modelPath.c_str(),
         aiProcessPreset_TargetRealtime_MaxQuality |
-        aiProcess_Triangulate
+        aiProcess_Triangulate |
+        aiProcess_PreTransformVertices |
+        aiProcess_TransformUVCoords
     );
 
     if (importedScene == nullptr)
@@ -102,6 +104,69 @@ bool ModelImporter::ImportModel(
 
         mesh.num_vertices = aiMeshData->mNumVertices;
 
+        // Obtener el canal UV que utiliza la textura del material.
+        unsigned int uvIndex = 0;
+        aiTextureMapping mapping = aiTextureMapping_UV;
+
+        if (aiMeshData->mMaterialIndex < scene->mNumMaterials)
+        {
+            const aiMaterial* uvMaterial =
+                scene->mMaterials[aiMeshData->mMaterialIndex];
+
+            if (uvMaterial->GetTextureCount(aiTextureType_DIFFUSE) > 0)
+            {
+                aiString uvTexturePath;
+
+                if (uvMaterial->GetTexture(
+                    aiTextureType_DIFFUSE,
+                    0,
+                    &uvTexturePath,
+                    &mapping,
+                    &uvIndex
+                ) == AI_SUCCESS)
+                {
+                    LOG(
+                        "Mesh %s | UV channel: %u | Available channels: %u",
+                        mesh.name.c_str(),
+                        uvIndex,
+                        aiMeshData->GetNumUVChannels()
+                    );
+                }
+                aiUVTransform uvTransform;
+
+                if (uvMaterial->Get(
+                    AI_MATKEY_UVTRANSFORM(aiTextureType_DIFFUSE, 0),
+                    uvTransform) == AI_SUCCESS)
+                {
+                    LOG(
+                        "UV TRANSFORM | Mesh: %s | "
+                        "Translation: %.3f, %.3f | "
+                        "Scaling: %.3f, %.3f | "
+                        "Rotation: %.3f radians",
+                        mesh.name.c_str(),
+                        uvTransform.mTranslation.x,
+                        uvTransform.mTranslation.y,
+                        uvTransform.mScaling.x,
+                        uvTransform.mScaling.y,
+                        uvTransform.mRotation
+                    );
+                }
+                else
+                {
+                    LOG("UV TRANSFORM | Mesh: %s | No transform found",
+                        mesh.name.c_str());
+                }
+            }
+        }
+
+        if (mapping != aiTextureMapping_UV)
+        {
+            LOG(
+                "WARNING: Mesh %s uses non-UV texture mapping",
+                mesh.name.c_str()
+            );
+        }
+
         if (mesh.num_vertices > 0)
         {
             mesh.vertices = new float[
@@ -110,6 +175,7 @@ bool ModelImporter::ImportModel(
 
             for (unsigned int v = 0; v < mesh.num_vertices; ++v)
             {
+                // Posición XYZ.
                 mesh.vertices[v * 5 + 0] =
                     aiMeshData->mVertices[v].x;
 
@@ -119,13 +185,15 @@ bool ModelImporter::ImportModel(
                 mesh.vertices[v * 5 + 2] =
                     aiMeshData->mVertices[v].z;
 
-                if (aiMeshData->HasTextureCoords(0))
+                // Coordenadas UV del canal indicado por el material.
+                if (uvIndex < AI_MAX_NUMBER_OF_TEXTURECOORDS &&
+                    aiMeshData->HasTextureCoords(uvIndex))
                 {
                     mesh.vertices[v * 5 + 3] =
-                        aiMeshData->mTextureCoords[0][v].x;
+                        aiMeshData->mTextureCoords[uvIndex][v].x;
 
                     mesh.vertices[v * 5 + 4] =
-                        aiMeshData->mTextureCoords[0][v].y;
+                        aiMeshData->mTextureCoords[uvIndex][v].y;
                 }
                 else
                 {
@@ -135,40 +203,111 @@ bool ModelImporter::ImportModel(
             }
         }
 
+        if (mesh.num_vertices > 0)
+        {
+            float minU = mesh.vertices[3];
+            float maxU = mesh.vertices[3];
+            float minV = mesh.vertices[4];
+            float maxV = mesh.vertices[4];
+
+            for (unsigned int v = 1; v < mesh.num_vertices; ++v)
+            {
+                const float u = mesh.vertices[v * 5 + 3];
+                const float uv = mesh.vertices[v * 5 + 4];
+
+                minU = std::min(minU, u);
+                maxU = std::max(maxU, u);
+                minV = std::min(minV, uv);
+                maxV = std::max(maxV, uv);
+            }
+
+            LOG(
+                "UV RANGE | Mesh: %s | U: [%.3f, %.3f] | V: [%.3f, %.3f]",
+                mesh.name.c_str(),
+                minU, maxU, minV, maxV
+            );
+        }
+
+
         // ----------------------------------------------------
         // ÍNDICES
         // ----------------------------------------------------
 
         if (aiMeshData->HasFaces())
         {
-            mesh.num_indices = aiMeshData->mNumFaces * 3;
+            std::vector<GLuint> indices;
 
-            mesh.indices = new GLuint[mesh.num_indices];
-
-            for (unsigned int f = 0; f < aiMeshData->mNumFaces; ++f)
+            for (unsigned int f = 0;
+                f < aiMeshData->mNumFaces;
+                ++f)
             {
                 const aiFace& face = aiMeshData->mFaces[f];
 
-                if (face.mNumIndices != 3)
+                // Una cara necesita al menos 3 vértices.
+                if (face.mNumIndices < 3)
                 {
-                    LOG("ERROR: Assimp returned a non-triangle face "
-                        "in mesh %u", i);
+                    LOG(
+                        "WARNING: Ignoring face %u in mesh %u: "
+                        "only %u indices",
+                        f,
+                        i,
+                        face.mNumIndices
+                    );
 
-                    return false;
+                    continue;
                 }
 
-                for (unsigned int j = 0; j < 3; ++j)
+                // Validar índices.
+                bool validFace = true;
+
+                for (unsigned int j = 0;
+                    j < face.mNumIndices;
+                    ++j)
                 {
                     if (face.mIndices[j] >= mesh.num_vertices)
                     {
-                        LOG("ERROR: Invalid vertex index in mesh %u", i);
-                        return false;
+                        validFace = false;
+                        break;
                     }
+                }
 
-                    mesh.indices[f * 3 + j] = face.mIndices[j];
+                if (!validFace)
+                {
+                    LOG(
+                        "WARNING: Ignoring invalid face %u in mesh %u",
+                        f,
+                        i
+                    );
+
+                    continue;
+                }
+
+                // Triangular la cara mediante triangle fan.
+                for (unsigned int j = 1;
+                    j < face.mNumIndices - 1;
+                    ++j)
+                {
+                    indices.push_back(face.mIndices[0]);
+                    indices.push_back(face.mIndices[j]);
+                    indices.push_back(face.mIndices[j + 1]);
                 }
             }
+
+            mesh.num_indices =
+                static_cast<unsigned int>(indices.size());
+
+            if (mesh.num_indices > 0)
+            {
+                mesh.indices = new GLuint[mesh.num_indices];
+
+                std::memcpy(
+                    mesh.indices,
+                    indices.data(),
+                    mesh.num_indices * sizeof(GLuint)
+                );
+            }
         }
+
 
         // ----------------------------------------------------
         // MATERIAL Y TEXTURA
