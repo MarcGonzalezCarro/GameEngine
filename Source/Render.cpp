@@ -558,22 +558,133 @@ MeshGPU Render::UploadMesh(const Mesh& mesh)
     gpuMesh.textureID = 0;
     gpuMesh.num_indices = mesh.num_indices;
 
+
+    // ========================================================
+    // BUILD GPU VERTEX BUFFER
+    // GPU layout:
+    // Position XYZ
+    // Normal XYZ
+    // UV
+    // Total: 8 floats per vertex.
+    // ========================================================
+
+    std::vector<float> gpuVertices;
+
+    gpuVertices.reserve(
+        static_cast<size_t>(mesh.num_vertices) * 8
+    );
+
+    std::vector<glm::vec3> generatedNormals;
+
+    if (mesh.normals == nullptr)
+    {
+        generatedNormals.assign(
+            mesh.num_vertices,
+            glm::vec3(0.0f)
+        );
+
+        for (GLuint i = 0; i + 2 < mesh.num_indices; i += 3)
+        {
+            const GLuint i0 = mesh.indices[i];
+            const GLuint i1 = mesh.indices[i + 1];
+            const GLuint i2 = mesh.indices[i + 2];
+
+            if (i0 >= mesh.num_vertices ||
+                i1 >= mesh.num_vertices ||
+                i2 >= mesh.num_vertices)
+            {
+                continue;
+            }
+
+            const glm::vec3 p0(
+                mesh.vertices[i0 * 5],
+                mesh.vertices[i0 * 5 + 1],
+                mesh.vertices[i0 * 5 + 2]
+            );
+
+            const glm::vec3 p1(
+                mesh.vertices[i1 * 5],
+                mesh.vertices[i1 * 5 + 1],
+                mesh.vertices[i1 * 5 + 2]
+            );
+
+            const glm::vec3 p2(
+                mesh.vertices[i2 * 5],
+                mesh.vertices[i2 * 5 + 1],
+                mesh.vertices[i2 * 5 + 2]
+            );
+
+            const glm::vec3 normal =
+                glm::cross(p1 - p0, p2 - p0);
+
+            generatedNormals[i0] += normal;
+            generatedNormals[i1] += normal;
+            generatedNormals[i2] += normal;
+        }
+    }
+
+    for (GLuint i = 0; i < mesh.num_vertices; ++i)
+    {
+        const size_t positionOffset =
+            static_cast<size_t>(i) * 5;
+
+        glm::vec3 normal;
+
+        if (mesh.normals != nullptr)
+        {
+            normal = glm::vec3(
+                mesh.normals[i * 3],
+                mesh.normals[i * 3 + 1],
+                mesh.normals[i * 3 + 2]
+            );
+        }
+        else
+        {
+            normal = generatedNormals[i];
+        }
+
+        if (glm::dot(normal, normal) < 0.000001f)
+            normal = glm::vec3(0.0f, 1.0f, 0.0f);
+        else
+            normal = glm::normalize(normal);
+
+        gpuVertices.push_back(mesh.vertices[positionOffset + 0]);
+        gpuVertices.push_back(mesh.vertices[positionOffset + 1]);
+        gpuVertices.push_back(mesh.vertices[positionOffset + 2]);
+
+        gpuVertices.push_back(normal.x);
+        gpuVertices.push_back(normal.y);
+        gpuVertices.push_back(normal.z);
+
+        gpuVertices.push_back(mesh.vertices[positionOffset + 3]);
+        gpuVertices.push_back(mesh.vertices[positionOffset + 4]);
+    }
+
+    // ========================================================
     // VAO
+    // ========================================================
+
     glGenVertexArrays(1, &gpuMesh.VAO);
     glBindVertexArray(gpuMesh.VAO);
 
+    // ========================================================
     // VBO
+    // ========================================================
+
     glGenBuffers(1, &gpuMesh.VBO);
     glBindBuffer(GL_ARRAY_BUFFER, gpuMesh.VBO);
 
     glBufferData(
         GL_ARRAY_BUFFER,
-        mesh.num_vertices * 5 * sizeof(float),
-        mesh.vertices,
+        gpuVertices.size() * sizeof(float),
+        gpuVertices.data(),
         GL_STATIC_DRAW
     );
 
+    // ========================================================
     // EBO
+    // ========================================================
+
     glGenBuffers(1, &gpuMesh.EBO);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, gpuMesh.EBO);
 
@@ -584,27 +695,44 @@ MeshGPU Render::UploadMesh(const Mesh& mesh)
         GL_STATIC_DRAW
     );
 
-    // Posición XYZ
+    const GLsizei stride = 8 * sizeof(float);
+
+    // Position XYZ - location 0.
     glVertexAttribPointer(
         0,
         3,
         GL_FLOAT,
         GL_FALSE,
-        5 * sizeof(float),
+        stride,
         (void*)0
     );
+
     glEnableVertexAttribArray(0);
 
-    // UV
+    // Normal XYZ - location 1.
+    glVertexAttribPointer(
+        1,
+        3,
+        GL_FLOAT,
+        GL_FALSE,
+        stride,
+        (void*)(3 * sizeof(float))
+    );
+
+    glEnableVertexAttribArray(1);
+
+    // UV - location 2.
     glVertexAttribPointer(
         2,
         2,
         GL_FLOAT,
         GL_FALSE,
-        5 * sizeof(float),
-        (void*)(3 * sizeof(float))
+        stride,
+        (void*)(6 * sizeof(float))
     );
+
     glEnableVertexAttribArray(2);
+
 
     gpuMesh.textureID = 0;
 
@@ -1522,6 +1650,9 @@ bool Render::PostUpdate()
     const GLint mvpLoc =
         glGetUniformLocation(shaderProgram, "mvp");
 
+    const GLint modelLoc =
+        glGetUniformLocation(shaderProgram, "model");
+
     const GLint hasTextureLoc =
         glGetUniformLocation(shaderProgram, "hasTexture");
 
@@ -1616,6 +1747,13 @@ bool Render::PostUpdate()
                             1,
                             GL_FALSE,
                             glm::value_ptr(mvp)
+                        );
+
+                        glUniformMatrix4fv(
+                            modelLoc,
+                            1,
+                            GL_FALSE,
+                            glm::value_ptr(model)
                         );
 
                         // --------------------------------------------------------
@@ -3775,6 +3913,9 @@ GLuint Render::RenderModelPreview(int width, int height)
     const GLint mvpLocation =
         glGetUniformLocation(shaderProgram, "mvp");
 
+    const GLint modelLocation =
+        glGetUniformLocation(shaderProgram, "model");
+
     const GLint hasTextureLocation =
         glGetUniformLocation(shaderProgram, "hasTexture");
 
@@ -3796,6 +3937,13 @@ GLuint Render::RenderModelPreview(int width, int height)
             1,
             GL_FALSE,
             glm::value_ptr(mvp)
+        );
+
+        glUniformMatrix4fv(
+            modelLocation,
+            1,
+            GL_FALSE,
+            glm::value_ptr(model)
         );
 
         glUniform4fv(

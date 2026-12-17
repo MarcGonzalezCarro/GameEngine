@@ -300,15 +300,15 @@ namespace
     }
 
     // ============================================================
-// MESH BINARY READER
-// ============================================================
+    // MESH BINARY READER
+    // ============================================================
 
     constexpr char MESH_MAGIC[8] =
     {
         'S', 'M', 'E', 'S', 'H', '0', '0', '1'
     };
 
-    constexpr uint32_t MESH_FORMAT_VERSION = 1;
+    constexpr uint32_t MESH_FORMAT_VERSION = 2;
 
     // ------------------------------------------------------------
     // Leer bytes comprobando que no superamos el tamaño del archivo.
@@ -1389,7 +1389,7 @@ bool ResourceManager::LoadModelFromLibrary(
         return false;
     }
 
-    if (version != MESH_FORMAT_VERSION)
+    if (version != 1 && version != 2)
     {
         LOG("ERROR: Unsupported mesh format version: %u", version);
         return false;
@@ -1534,6 +1534,45 @@ bool ResourceManager::LoadModelFromLibrary(
             }
         }
 
+
+        // --------------------------------------------------------
+        // NORMALS
+        // Version 2 stores three floats per vertex.
+        // Version 1 generates them after reading the indices.
+        // --------------------------------------------------------
+
+        if (version >= 2)
+        {
+            const size_t normalDataSize =
+                static_cast<size_t>(vertexCount) *
+                3 *
+                sizeof(float);
+
+            if (normalDataSize > remaining)
+            {
+                LOG("ERROR: Invalid normal data size: %u", i);
+                return false;
+            }
+
+            if (vertexCount > 0)
+            {
+                mesh.normals = new float[
+                    static_cast<size_t>(vertexCount) * 3
+                ];
+
+                if (!ReadBytes(
+                    file,
+                    mesh.normals,
+                    normalDataSize,
+                    remaining))
+                {
+                    LOG("ERROR: Could not read normals: %u", i);
+                    return false;
+                }
+            }
+        }
+
+
         // Índices
         const size_t indexDataSize =
             static_cast<size_t>(indexCount) *
@@ -1571,6 +1610,23 @@ bool ResourceManager::LoadModelFromLibrary(
 
                     return false;
                 }
+            }
+        }
+
+        // --------------------------------------------------------
+        // GENERATE NORMALS FOR LEGACY VERSION 1
+        // --------------------------------------------------------
+
+        if (version == 1)
+        {
+            if (!mesh.GenerateNormals())
+            {
+                LOG(
+                    "ERROR: Could not generate normals for mesh %u",
+                    i
+                );
+
+                return false;
             }
         }
 

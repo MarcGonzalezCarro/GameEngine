@@ -1,0 +1,9 @@
+asset_type=texture
+guid=8dde9203-be54-4ef4-b12a-10e7bcd86310
+importer=DevIL
+meta_version=1
+option.filtering=trilinear
+option.flip_horizontal=false
+option.flip_vertical=false
+option.output_format=RGBA8
+option.wrapping=repeat

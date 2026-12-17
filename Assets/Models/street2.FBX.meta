@@ -1,0 +1,11 @@
+asset_type=model
+guid=e6c134fb-0e4b-4f52-acb9-85964fa3ba01
+importer=Assimp
+meta_version=1
+option.assimp_preset=TargetRealtime_MaxQuality
+option.forward_axis=-Z
+option.global_scale=1.0
+option.ignore_cameras=true
+option.ignore_lights=true
+option.triangulate=true
+option.up_axis=Y

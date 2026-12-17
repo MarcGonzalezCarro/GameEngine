@@ -13,13 +13,363 @@
 #include <stdexcept>
 
 #include <glm/glm.hpp>
+#include "ResourceManager.h"
+#include "TextureSerializer.h"
 
+#include <IL/il.h>
+
+#include <cstdint>
+#include <cstdlib>
+#include <iomanip>
+#include <sstream>
 #include <filesystem>
 #include <cstring>
 #include <memory>
 
 namespace
 {
+
+    // ============================================================
+    // GENERATE DETERMINISTIC GUID FOR EMBEDDED TEXTURES
+    // ============================================================
+
+    uint64_t HashString64(
+        const std::string& value,
+        uint64_t seed)
+    {
+        uint64_t hash = seed;
+
+        for (unsigned char c : value)
+        {
+            hash ^= c;
+            hash *= 1099511628211ULL;
+        }
+
+        return hash;
+    }
+
+    std::string GenerateEmbeddedTextureGUID(
+        const std::string& modelGUID,
+        unsigned int textureIndex)
+    {
+        const std::string key =
+            modelGUID + ":embedded:" +
+            std::to_string(textureIndex);
+
+        const uint64_t hash1 =
+            HashString64(key, 14695981039346656037ULL);
+
+        const uint64_t hash2 =
+            HashString64(key, 1099511628211ULL);
+
+        const uint32_t a =
+            static_cast<uint32_t>(hash1 >> 32);
+
+        const uint16_t b =
+            static_cast<uint16_t>(hash1 >> 16);
+
+        const uint16_t c =
+            static_cast<uint16_t>(
+                (hash1 & 0x0FFF) | 0x5000
+                );
+
+        const uint16_t d =
+            static_cast<uint16_t>(
+                ((hash2 >> 48) & 0x3FFF) | 0x8000
+                );
+
+        const uint64_t e =
+            hash2 & 0x0000FFFFFFFFFFFFULL;
+
+        std::ostringstream result;
+
+        result << std::hex
+            << std::setfill('0')
+            << std::setw(8) << a << "-"
+            << std::setw(4) << b << "-"
+            << std::setw(4) << c << "-"
+            << std::setw(4) << d << "-"
+            << std::setw(12) << e;
+
+        return result.str();
+    }
+
+
+    // ============================================================
+    // FLIP TEXTURE VERTICALLY
+    // Match ResourceManager::LoadTexture behaviour.
+    // ============================================================
+
+    void FlipTextureVertically(Texture& texture)
+    {
+        if (texture.width <= 0 ||
+            texture.height <= 1 ||
+            texture.channels != 4)
+        {
+            return;
+        }
+
+        const size_t rowSize =
+            static_cast<size_t>(texture.width) * 4;
+
+        std::vector<unsigned char> temporaryRow(rowSize);
+
+        for (int y = 0; y < texture.height / 2; ++y)
+        {
+            const size_t topOffset =
+                static_cast<size_t>(y) * rowSize;
+
+            const size_t bottomOffset =
+                static_cast<size_t>(
+                    texture.height - 1 - y
+                    ) * rowSize;
+
+            std::memcpy(
+                temporaryRow.data(),
+                texture.pixels.data() + topOffset,
+                rowSize
+            );
+
+            std::memcpy(
+                texture.pixels.data() + topOffset,
+                texture.pixels.data() + bottomOffset,
+                rowSize
+            );
+
+            std::memcpy(
+                texture.pixels.data() + bottomOffset,
+                temporaryRow.data(),
+                rowSize
+            );
+        }
+    }
+
+
+    // ============================================================
+    // IMPORT EMBEDDED ASSIMP TEXTURE
+    //
+    // Supports:
+    // - Compressed textures: mHeight == 0
+    // - Uncompressed textures: mHeight > 0
+    //
+    // Saves the result as a normal Library texture.
+    // ============================================================
+
+    bool SaveEmbeddedTexture(
+        const aiScene* scene,
+        const std::string& reference,
+        const std::string& modelGUID,
+        std::string& outputGUID)
+    {
+        outputGUID.clear();
+
+        if (scene == nullptr ||
+            reference.size() < 2 ||
+            reference[0] != '*')
+        {
+            return false;
+        }
+
+        // --------------------------------------------------------
+        // PARSE EMBEDDED INDEX (*0, *1, ...)
+        // --------------------------------------------------------
+
+        char* end = nullptr;
+
+        const unsigned long parsedIndex =
+            std::strtoul(reference.c_str() + 1, &end, 10);
+
+        if (end == reference.c_str() + 1 ||
+            *end != '\0' ||
+            parsedIndex >= scene->mNumTextures)
+        {
+            LOG(
+                "ERROR: Invalid embedded texture reference: %s",
+                reference.c_str()
+            );
+
+            return false;
+        }
+
+        const unsigned int textureIndex =
+            static_cast<unsigned int>(parsedIndex);
+
+        const aiTexture* embedded =
+            scene->mTextures[textureIndex];
+
+        if (embedded == nullptr || embedded->pcData == nullptr)
+        {
+            LOG(
+                "ERROR: Embedded texture is empty: %s",
+                reference.c_str()
+            );
+
+            return false;
+        }
+
+        Texture texture;
+
+        // ========================================================
+        // CASE 1: COMPRESSED IMAGE
+        // mHeight == 0 means mWidth contains the compressed byte size.
+        // ========================================================
+
+        if (embedded->mHeight == 0)
+        {
+            if (embedded->mWidth == 0)
+                return false;
+
+            ILuint imageID = 0;
+
+            ilGenImages(1, &imageID);
+            ilBindImage(imageID);
+
+            const bool loaded =
+                ilLoadL(
+                    IL_TYPE_UNKNOWN,
+                    embedded->pcData,
+                    static_cast<ILuint>(embedded->mWidth)
+                ) == IL_TRUE;
+
+            if (!loaded)
+            {
+                LOG(
+                    "ERROR: DevIL could not decode embedded texture: %s",
+                    reference.c_str()
+                );
+
+                ilDeleteImages(1, &imageID);
+                return false;
+            }
+
+            if (!ilConvertImage(IL_RGBA, IL_UNSIGNED_BYTE))
+            {
+                LOG(
+                    "ERROR: Could not convert embedded texture to RGBA"
+                );
+
+                ilDeleteImages(1, &imageID);
+                return false;
+            }
+
+            texture.width =
+                static_cast<int>(ilGetInteger(IL_IMAGE_WIDTH));
+
+            texture.height =
+                static_cast<int>(ilGetInteger(IL_IMAGE_HEIGHT));
+
+            texture.channels = 4;
+
+            if (texture.width <= 0 || texture.height <= 0)
+            {
+                ilDeleteImages(1, &imageID);
+                return false;
+            }
+
+            const size_t pixelSize =
+                static_cast<size_t>(texture.width) *
+                static_cast<size_t>(texture.height) * 4;
+
+            const ILubyte* pixels = ilGetData();
+
+            if (pixels == nullptr)
+            {
+                ilDeleteImages(1, &imageID);
+                return false;
+            }
+
+            texture.pixels.resize(pixelSize);
+
+            std::memcpy(
+                texture.pixels.data(),
+                pixels,
+                pixelSize
+            );
+
+            ilDeleteImages(1, &imageID);
+        }
+
+        // ========================================================
+        // CASE 2: UNCOMPRESSED IMAGE
+        // Assimp stores texels in BGRA field order.
+        // ========================================================
+
+        else
+        {
+            texture.width =
+                static_cast<int>(embedded->mWidth);
+
+            texture.height =
+                static_cast<int>(embedded->mHeight);
+
+            texture.channels = 4;
+
+            if (texture.width <= 0 || texture.height <= 0)
+                return false;
+
+            const size_t pixelCount =
+                static_cast<size_t>(texture.width) *
+                static_cast<size_t>(texture.height);
+
+            texture.pixels.resize(pixelCount * 4);
+
+            for (size_t i = 0; i < pixelCount; ++i)
+            {
+                const aiTexel& source = embedded->pcData[i];
+
+                texture.pixels[i * 4 + 0] = source.r;
+                texture.pixels[i * 4 + 1] = source.g;
+                texture.pixels[i * 4 + 2] = source.b;
+                texture.pixels[i * 4 + 3] = source.a;
+            }
+        }
+
+        // --------------------------------------------------------
+        // MATCH EXTERNAL TEXTURE ORIENTATION
+        // --------------------------------------------------------
+
+        FlipTextureVertically(texture);
+
+        // --------------------------------------------------------
+        // GENERATE STABLE GUID
+        // --------------------------------------------------------
+
+        outputGUID = GenerateEmbeddedTextureGUID(
+            modelGUID,
+            textureIndex
+        );
+
+        // --------------------------------------------------------
+        // SAVE TO LIBRARY
+        // --------------------------------------------------------
+
+        std::string outputPath;
+
+        if (!TextureSerializer::SaveTexture(
+            texture,
+            outputGUID,
+            outputPath))
+        {
+            LOG(
+                "ERROR: Could not save embedded texture: %s",
+                reference.c_str()
+            );
+
+            outputGUID.clear();
+            return false;
+        }
+
+        LOG(
+            "Embedded texture saved: %s | GUID: %s | %dx%d",
+            outputPath.c_str(),
+            outputGUID.c_str(),
+            texture.width,
+            texture.height
+        );
+
+        return true;
+    }
+
     std::string GetOption(
         const AssetInfo* asset,
         const std::string& key,
@@ -256,6 +606,9 @@ bool ModelImporter::ImportModel(
         LOG("WARNING: Invalid axis configuration. Using default axes.");
     }
 
+    const bool reverseWinding =
+        glm::determinant(axisConversion) < 0.0f;
+
     // ========================================================
     // IMPORT WITH ASSIMP
     // ========================================================
@@ -325,13 +678,14 @@ bool ModelImporter::ImportModel(
         if (mesh.name.empty())
             mesh.name = "Mesh" + std::to_string(i);
 
+
         // ----------------------------------------------------
         // VERTICES: XYZ + UV
+        // NORMALS: XYZ
         // ----------------------------------------------------
 
         mesh.num_vertices = aiMeshData->mNumVertices;
 
-        // Get the UV channel used by the diffuse material.
         unsigned int uvIndex = 0;
         aiTextureMapping mapping = aiTextureMapping_UV;
 
@@ -344,53 +698,22 @@ bool ModelImporter::ImportModel(
             {
                 aiString uvTexturePath;
 
-                if (uvMaterial->GetTexture(
+                uvMaterial->GetTexture(
                     aiTextureType_DIFFUSE,
                     0,
                     &uvTexturePath,
                     &mapping,
                     &uvIndex
-                ) == AI_SUCCESS)
-                {
-                    LOG(
-                        "Mesh %s | UV channel: %u | Available channels: %u",
-                        mesh.name.c_str(),
-                        uvIndex,
-                        aiMeshData->GetNumUVChannels()
-                    );
-                }
-
-                aiUVTransform uvTransform;
-
-                if (uvMaterial->Get(
-                    AI_MATKEY_UVTRANSFORM(aiTextureType_DIFFUSE, 0),
-                    uvTransform) == AI_SUCCESS)
-                {
-                    LOG(
-                        "UV TRANSFORM | Mesh: %s | "
-                        "Translation: %.3f, %.3f | "
-                        "Scaling: %.3f, %.3f | "
-                        "Rotation: %.3f radians",
-                        mesh.name.c_str(),
-                        uvTransform.mTranslation.x,
-                        uvTransform.mTranslation.y,
-                        uvTransform.mScaling.x,
-                        uvTransform.mScaling.y,
-                        uvTransform.mRotation
-                    );
-                }
-                else
-                {
-                    LOG("UV TRANSFORM | Mesh: %s | No transform found",
-                        mesh.name.c_str());
-                }
+                );
             }
         }
 
         if (mapping != aiTextureMapping_UV)
         {
-            LOG("WARNING: Mesh %s uses non-UV texture mapping",
-                mesh.name.c_str());
+            LOG(
+                "WARNING: Mesh %s uses non-UV texture mapping",
+                mesh.name.c_str()
+            );
         }
 
         if (mesh.num_vertices > 0)
@@ -399,13 +722,20 @@ bool ModelImporter::ImportModel(
                 static_cast<size_t>(mesh.num_vertices) * 5
             ];
 
-            for (unsigned int v = 0; v < mesh.num_vertices; ++v)
+            if (aiMeshData->HasNormals())
             {
-                // Original position.
+                mesh.normals = new float[
+                    static_cast<size_t>(mesh.num_vertices) * 3
+                ];
+            }
+
+            for (unsigned int v = 0;
+                v < mesh.num_vertices;
+                ++v)
+            {
                 const aiVector3D& originalPosition =
                     aiMeshData->mVertices[v];
 
-                // Apply axis conversion and global scale.
                 const glm::vec3 convertedPosition =
                     axisConversion *
                     glm::vec3(
@@ -418,7 +748,6 @@ bool ModelImporter::ImportModel(
                 mesh.vertices[v * 5 + 1] = convertedPosition.y;
                 mesh.vertices[v * 5 + 2] = convertedPosition.z;
 
-                // UV coordinates.
                 if (uvIndex < AI_MAX_NUMBER_OF_TEXTURECOORDS &&
                     aiMeshData->HasTextureCoords(uvIndex))
                 {
@@ -433,8 +762,39 @@ bool ModelImporter::ImportModel(
                     mesh.vertices[v * 5 + 3] = 0.0f;
                     mesh.vertices[v * 5 + 4] = 0.0f;
                 }
+
+                if (mesh.normals != nullptr)
+                {
+                    const aiVector3D& originalNormal =
+                        aiMeshData->mNormals[v];
+
+                    glm::vec3 convertedNormal =
+                        axisConversion *
+                        glm::vec3(
+                            originalNormal.x,
+                            originalNormal.y,
+                            originalNormal.z
+                        );
+
+                    if (glm::dot(convertedNormal, convertedNormal) >
+                        0.000001f)
+                    {
+                        convertedNormal =
+                            glm::normalize(convertedNormal);
+                    }
+                    else
+                    {
+                        convertedNormal =
+                            glm::vec3(0.0f, 1.0f, 0.0f);
+                    }
+
+                    mesh.normals[v * 3 + 0] = convertedNormal.x;
+                    mesh.normals[v * 3 + 1] = convertedNormal.y;
+                    mesh.normals[v * 3 + 2] = convertedNormal.z;
+                }
             }
         }
+
 
         // ----------------------------------------------------
         // UV RANGE LOG
@@ -513,14 +873,40 @@ bool ModelImporter::ImportModel(
                     continue;
                 }
 
-                // Triangulate using triangle fan.
-                for (unsigned int j = 1;
-                    j < face.mNumIndices - 1;
-                    ++j)
+                if (face.mNumIndices != 3)
                 {
-                    indices.push_back(face.mIndices[0]);
-                    indices.push_back(face.mIndices[j]);
-                    indices.push_back(face.mIndices[j + 1]);
+                    LOG(
+                        "WARNING: Assimp returned a non-triangle face in mesh %u",
+                        i
+                    );
+
+                    continue;
+                }
+
+                const GLuint i0 = face.mIndices[0];
+                const GLuint i1 = face.mIndices[1];
+                const GLuint i2 = face.mIndices[2];
+
+                if (i0 >= mesh.num_vertices ||
+                    i1 >= mesh.num_vertices ||
+                    i2 >= mesh.num_vertices)
+                {
+                    continue;
+                }
+
+                indices.push_back(i0);
+                indices.push_back(i1);
+                indices.push_back(i2);
+            }
+
+            if (reverseWinding)
+            {
+                for (size_t index = 0; index + 2 < indices.size(); index += 3)
+                {
+                    std::swap(
+                        indices[index + 1],
+                        indices[index + 2]
+                    );
                 }
             }
 
@@ -536,6 +922,23 @@ bool ModelImporter::ImportModel(
                     indices.data(),
                     mesh.num_indices * sizeof(GLuint)
                 );
+            }
+        }
+
+        // ----------------------------------------------------
+        // GENERATE MISSING NORMALS
+        // ----------------------------------------------------
+
+        if (mesh.normals == nullptr)
+        {
+            if (!mesh.GenerateNormals())
+            {
+                LOG(
+                    "ERROR: Could not generate normals for mesh: %s",
+                    mesh.name.c_str()
+                );
+
+                continue;
             }
         }
 
@@ -567,6 +970,7 @@ bool ModelImporter::ImportModel(
                 mesh.diffuseColor = glm::vec4(1.0f);
             }
 
+
             if (material->GetTextureCount(aiTextureType_DIFFUSE) > 0)
             {
                 aiString texturePath;
@@ -576,41 +980,90 @@ bool ModelImporter::ImportModel(
                     0,
                     &texturePath) == AI_SUCCESS)
                 {
-                    std::string resolvedTexture;
+                    const std::string textureReference =
+                        texturePath.C_Str();
 
-                    if (ResolveTexturePath(
-                        texturePath.C_Str(),
-                        directory,
-                        resolvedTexture))
+                    // ====================================================
+                    // EMBEDDED TEXTURE (*0, *1, ...)
+                    // ====================================================
+
+                    if (!textureReference.empty() &&
+                        textureReference[0] == '*')
                     {
-                        const AssetInfo* textureAsset =
-                            assetDatabase.FindByPath(resolvedTexture);
+                        std::string embeddedGUID;
 
-                        if (textureAsset != nullptr &&
-                            textureAsset->assetType == "texture")
+                        if (SaveEmbeddedTexture(
+                            scene.get(),
+                            textureReference,
+                            modelGUID,
+                            embeddedGUID))
                         {
-                            mesh.diffuseTexture = textureAsset->guid;
+                            mesh.diffuseTexture = embeddedGUID;
 
-                            LOG("Mesh texture resolved to GUID: %s",
-                                mesh.diffuseTexture.c_str());
+                            LOG(
+                                "Embedded texture assigned to mesh %s: %s",
+                                mesh.name.c_str(),
+                                embeddedGUID.c_str()
+                            );
                         }
                         else
                         {
-                            mesh.diffuseTexture.clear();
-
                             LOG(
-                                "WARNING: Texture not registered in AssetDatabase: %s",
-                                resolvedTexture.c_str()
+                                "ERROR: Could not import embedded texture: %s",
+                                textureReference.c_str()
+                            );
+
+                            return false;
+                        }
+                    }
+
+                    // ====================================================
+                    // EXTERNAL TEXTURE
+                    // ====================================================
+
+                    else
+                    {
+                        std::string resolvedTexture;
+
+                        if (ResolveTexturePath(
+                            textureReference,
+                            directory,
+                            resolvedTexture))
+                        {
+                            const AssetInfo* textureAsset =
+                                assetDatabase.FindByPath(resolvedTexture);
+
+                            if (textureAsset != nullptr &&
+                                textureAsset->assetType == "texture")
+                            {
+                                mesh.diffuseTexture = textureAsset->guid;
+
+                                LOG(
+                                    "External texture resolved to GUID: %s",
+                                    mesh.diffuseTexture.c_str()
+                                );
+                            }
+                            else
+                            {
+                                mesh.diffuseTexture.clear();
+
+                                LOG(
+                                    "WARNING: Texture not registered in AssetDatabase: %s",
+                                    resolvedTexture.c_str()
+                                );
+                            }
+                        }
+                        else
+                        {
+                            LOG(
+                                "WARNING: Could not resolve texture: %s",
+                                textureReference.c_str()
                             );
                         }
                     }
-                    else
-                    {
-                        LOG("WARNING: Could not resolve texture: %s",
-                            texturePath.C_Str());
-                    }
                 }
             }
+
         }
 
         LOG("Imported mesh: %s | Vertices: %u | Indices: %u",

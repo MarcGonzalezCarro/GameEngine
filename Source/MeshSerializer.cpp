@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <limits>
 #include <system_error>
+#include <vector>
+#include <cstring>
 
 namespace fs = std::filesystem;
 
@@ -16,7 +18,8 @@ namespace
         'S', 'M', 'E', 'S', 'H', '0', '0', '1'
     };
 
-    constexpr uint32_t MESH_FORMAT_VERSION = 1;
+    // Version 2 adds normals.
+    constexpr uint32_t MESH_FORMAT_VERSION = 2;
 
     bool WriteBytes(
         std::ofstream& file,
@@ -61,6 +64,89 @@ namespace
 
         return WriteBytes(file, value.data(), length);
     }
+
+    bool BuildNormals(
+        const Mesh& mesh,
+        std::vector<float>& output)
+    {
+        output.clear();
+
+        if (mesh.normals != nullptr)
+        {
+            output.assign(
+                mesh.normals,
+                mesh.normals +
+                static_cast<size_t>(mesh.num_vertices) * 3
+            );
+
+            return true;
+        }
+
+        if (mesh.num_vertices == 0 || mesh.vertices == nullptr)
+            return false;
+
+        std::vector<glm::vec3> accumulated(
+            mesh.num_vertices,
+            glm::vec3(0.0f)
+        );
+
+        for (GLuint i = 0; i + 2 < mesh.num_indices; i += 3)
+        {
+            const GLuint i0 = mesh.indices[i];
+            const GLuint i1 = mesh.indices[i + 1];
+            const GLuint i2 = mesh.indices[i + 2];
+
+            if (i0 >= mesh.num_vertices ||
+                i1 >= mesh.num_vertices ||
+                i2 >= mesh.num_vertices)
+            {
+                continue;
+            }
+
+            const glm::vec3 p0(
+                mesh.vertices[i0 * 5],
+                mesh.vertices[i0 * 5 + 1],
+                mesh.vertices[i0 * 5 + 2]
+            );
+
+            const glm::vec3 p1(
+                mesh.vertices[i1 * 5],
+                mesh.vertices[i1 * 5 + 1],
+                mesh.vertices[i1 * 5 + 2]
+            );
+
+            const glm::vec3 p2(
+                mesh.vertices[i2 * 5],
+                mesh.vertices[i2 * 5 + 1],
+                mesh.vertices[i2 * 5 + 2]
+            );
+
+            const glm::vec3 normal =
+                glm::cross(p1 - p0, p2 - p0);
+
+            accumulated[i0] += normal;
+            accumulated[i1] += normal;
+            accumulated[i2] += normal;
+        }
+
+        output.reserve(
+            static_cast<size_t>(mesh.num_vertices) * 3
+        );
+
+        for (glm::vec3 normal : accumulated)
+        {
+            if (glm::dot(normal, normal) < 0.000001f)
+                normal = glm::vec3(0.0f, 1.0f, 0.0f);
+            else
+                normal = glm::normalize(normal);
+
+            output.push_back(normal.x);
+            output.push_back(normal.y);
+            output.push_back(normal.z);
+        }
+
+        return true;
+    }
 }
 
 
@@ -79,25 +165,24 @@ bool MeshSerializer::SaveModel(
         "Mesh format requires 32-bit indices"
         );
 
+    outputPath.clear();
+
     if (modelGUID.size() != 36)
         return false;
 
     if (firstMeshIndex >= meshes.size())
         return false;
 
-    const size_t meshCount = meshes.size() - firstMeshIndex;
+    const size_t meshCount =
+        meshes.size() - firstMeshIndex;
 
     if (meshCount > std::numeric_limits<uint32_t>::max())
         return false;
 
-    // ------------------------------------------------------------
-    // Crear carpeta Library/Meshes/{primeros dos caracteres GUID}
-    // ------------------------------------------------------------
-
-    const std::string folderName = modelGUID.substr(0, 2);
-
     const fs::path directory =
-        fs::path("Library") / "Meshes" / folderName;
+        fs::path("Library") /
+        "Meshes" /
+        modelGUID.substr(0, 2);
 
     std::error_code error;
 
@@ -114,28 +199,34 @@ bool MeshSerializer::SaveModel(
 
     std::ofstream file(
         temporaryPath,
-        std::ios::binary | std::ios::out | std::ios::trunc
+        std::ios::binary |
+        std::ios::out |
+        std::ios::trunc
     );
 
     if (!file.is_open())
         return false;
-
-    // ------------------------------------------------------------
-    // HEADER
-    // ------------------------------------------------------------
 
     const uint32_t serializedMeshCount =
         static_cast<uint32_t>(meshCount);
 
     bool success = true;
 
-    success &= WriteBytes(file, MESH_MAGIC, sizeof(MESH_MAGIC));
-    success &= WriteValue(file, MESH_FORMAT_VERSION);
-    success &= WriteValue(file, serializedMeshCount);
+    success &= WriteBytes(
+        file,
+        MESH_MAGIC,
+        sizeof(MESH_MAGIC)
+    );
 
-    // ------------------------------------------------------------
-    // MESHES
-    // ------------------------------------------------------------
+    success &= WriteValue(
+        file,
+        MESH_FORMAT_VERSION
+    );
+
+    success &= WriteValue(
+        file,
+        serializedMeshCount
+    );
 
     for (size_t i = firstMeshIndex;
         success && i < meshes.size();
@@ -150,10 +241,25 @@ bool MeshSerializer::SaveModel(
             break;
         }
 
-        // Nombre del mesh.
+        if (mesh.num_vertices >
+            std::numeric_limits<uint32_t>::max() ||
+            mesh.num_indices >
+            std::numeric_limits<uint32_t>::max())
+        {
+            success = false;
+            break;
+        }
+
+        std::vector<float> generatedNormals;
+
+        if (!BuildNormals(mesh, generatedNormals))
+        {
+            success = false;
+            break;
+        }
+
         success &= WriteString(file, mesh.name);
 
-        // Cantidades.
         const uint32_t vertexCount =
             static_cast<uint32_t>(mesh.num_vertices);
 
@@ -163,7 +269,6 @@ bool MeshSerializer::SaveModel(
         success &= WriteValue(file, vertexCount);
         success &= WriteValue(file, indexCount);
 
-        // Color difuso RGBA.
         const float diffuseColor[4] =
         {
             mesh.diffuseColor.r,
@@ -178,10 +283,12 @@ bool MeshSerializer::SaveModel(
             sizeof(diffuseColor)
         );
 
-        // Ruta de textura.
-        success &= WriteString(file, mesh.diffuseTexture);
+        success &= WriteString(
+            file,
+            mesh.diffuseTexture
+        );
 
-        // Vértices: XYZ + UV = 5 floats por vértice.
+        // Position + UV: 5 floats per vertex.
         const size_t vertexDataSize =
             static_cast<size_t>(mesh.num_vertices) *
             5 * sizeof(float);
@@ -192,7 +299,18 @@ bool MeshSerializer::SaveModel(
             vertexDataSize
         );
 
-        // Índices de triángulos.
+        // Normals: 3 floats per vertex.
+        const size_t normalDataSize =
+            static_cast<size_t>(mesh.num_vertices) *
+            3 * sizeof(float);
+
+        success &= WriteBytes(
+            file,
+            generatedNormals.data(),
+            normalDataSize
+        );
+
+        // Indices.
         const size_t indexDataSize =
             static_cast<size_t>(mesh.num_indices) *
             sizeof(GLuint);
@@ -217,14 +335,14 @@ bool MeshSerializer::SaveModel(
         return false;
     }
 
-    // ------------------------------------------------------------
-    // Sustituir el archivo anterior.
-    // ------------------------------------------------------------
-
     fs::remove(finalPath, error);
     error.clear();
 
-    fs::rename(temporaryPath, finalPath, error);
+    fs::rename(
+        temporaryPath,
+        finalPath,
+        error
+    );
 
     if (error)
     {
