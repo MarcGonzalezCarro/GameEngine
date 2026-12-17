@@ -37,6 +37,11 @@ public:
     // Número de recursos registrados.
     size_t GetAssetCount() const;
 
+    bool UpdateImportOptions(
+        const std::string& assetPath,
+        const std::map<std::string, std::string>& options
+    );
+
 private:
     bool ProcessAsset(const std::string& assetPath);
 

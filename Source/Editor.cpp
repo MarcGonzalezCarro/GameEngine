@@ -1,6 +1,7 @@
 #include "Editor.h"
 #include "Components/CameraComponent.h"
 #include "Engine.h"
+#include "ModelImporter.h"
 #include "Scene/Scene.h"
 #include "Scene/GameObject.h"
 #include "Scene/Component.h"
@@ -2395,6 +2396,8 @@ void Editor::DrawProjectWindow()
     static bool openFolderPopup = false;
     static fs::path folderCreationParent;
     static fs::path folderToRename;
+    static std::vector<Mesh> previewCPUMeshes;
+    static std::string previewAssetPath;
 
     static bool renamingFolder = false;
     static bool focusFolderName = false;
@@ -2412,6 +2415,26 @@ void Editor::DrawProjectWindow()
         projectWindowMin.x + projectWindowSize.x,
         projectWindowMin.y + projectWindowSize.y
     );
+
+    // ========================================================
+    // IMPORT SETTINGS POPUP
+    // ========================================================
+
+    static bool openImportSettingsPopup = false;
+    static bool initializeImportSettings = false;
+
+    static std::string importSettingsAssetPath;
+
+    static char importGlobalScale[32] = "1.0";
+
+    static int importUpAxis = 1;
+    static int importForwardAxis = 5;
+
+    static int importFiltering = 2;
+    static int importWrapping = 0;
+
+    static bool importFlipX = false;
+    static bool importFlipY = true;
 
     // ========================================================
     // BREADCRUMB
@@ -2633,6 +2656,40 @@ void Editor::DrawProjectWindow()
                 ImGuiSelectableFlags_AllowDoubleClick
             );
 
+
+            if (ImGui::BeginPopupContextItem(
+                ("FileContext_" + entry.path().string()).c_str(),
+                ImGuiPopupFlags_MouseButtonRight))
+            {
+                Engine& engine = Engine::GetInstance();
+
+                if (engine.resourceManager != nullptr)
+                {
+                    const AssetInfo* asset =
+                        engine.resourceManager->GetAssetDatabase()
+                        .FindByPath(entry.path().string());
+
+                    if (asset != nullptr &&
+                        (asset->assetType == "model" ||
+                            asset->assetType == "texture"))
+                    {
+                        if (ImGui::MenuItem("Import Settings"))
+                        {
+                            importSettingsAssetPath = entry.path().string();
+                            initializeImportSettings = true;
+                            openImportSettingsPopup = true;
+                        }
+                    }
+                    else
+                    {
+                        ImGui::TextDisabled("No import settings available");
+                    }
+                }
+
+                ImGui::EndPopup();
+            }
+
+
             // -----------------------------------------------
             // FILE DRAG SOURCE
             // -----------------------------------------------
@@ -2716,6 +2773,777 @@ void Editor::DrawProjectWindow()
     }
 
     ImGui::EndChild();
+
+
+    // ========================================================
+    // IMPORT SETTINGS WINDOW
+    // ========================================================
+
+    if (openImportSettingsPopup)
+    {
+        ImGui::OpenPopup("Import Settings");
+        openImportSettingsPopup = false;
+    }
+
+    if (initializeImportSettings)
+    {
+        bool previewSettingsChanged = false;
+        initializeImportSettings = false;
+
+        Engine& engine = Engine::GetInstance();
+
+        if (engine.resourceManager != nullptr)
+        {
+            const AssetInfo* asset =
+                engine.resourceManager->GetAssetDatabase()
+                .FindByPath(importSettingsAssetPath);
+
+            if (asset != nullptr)
+            {
+                auto GetOption = [&](const std::string& key,
+                    const std::string& defaultValue)
+                    {
+                        auto it = asset->importOptions.find(key);
+
+                        return it != asset->importOptions.end()
+                            ? it->second
+                            : defaultValue;
+                    };
+
+                // Model settings.
+                const std::string scale =
+                    GetOption("option.global_scale", "1.0");
+
+                strcpy_s(
+                    importGlobalScale,
+                    sizeof(importGlobalScale),
+                    scale.c_str()
+                );
+
+                const char* axisOptions[] =
+                {
+                    "X", "-X", "Y", "-Y", "Z", "-Z"
+                };
+
+                const std::string up =
+                    GetOption("option.up_axis", "Y");
+
+                const std::string forward =
+                    GetOption("option.forward_axis", "-Z");
+
+                for (int i = 0; i < 6; ++i)
+                {
+                    if (up == axisOptions[i])
+                        importUpAxis = i;
+
+                    if (forward == axisOptions[i])
+                        importForwardAxis = i;
+                }
+
+                // Texture settings.
+                const std::string filtering =
+                    GetOption("option.filtering", "trilinear");
+
+                const std::string wrapping =
+                    GetOption("option.wrapping", "repeat");
+
+                const char* filteringOptions[] =
+                {
+                    "Nearest", "Linear", "Trilinear"
+                };
+
+                const char* wrappingOptions[] =
+                {
+                    "Repeat", "Clamp to Edge", "Mirrored Repeat"
+                };
+
+                if (filtering == "nearest")
+                    importFiltering = 0;
+                else if (filtering == "linear")
+                    importFiltering = 1;
+                else
+                    importFiltering = 2;
+
+                if (wrapping == "clamp")
+                    importWrapping = 1;
+                else if (wrapping == "mirrored_repeat")
+                    importWrapping = 2;
+                else
+                    importWrapping = 0;
+
+                importFlipX =
+                    GetOption("option.flip_horizontal", "false") == "true";
+
+                importFlipY =
+                    GetOption("option.flip_vertical", "true") == "true";
+
+                // ====================================================
+                // LOAD MODEL PREVIEW
+                // ====================================================
+
+                if (asset->assetType == "model" &&
+                    engine.render != nullptr)
+                {
+                    // Evitar conservar el preview del modelo anterior.
+                    engine.render->ClearModelPreview();
+
+                    previewCPUMeshes.clear();
+
+                    std::string previewBinaryPath;
+
+                    const bool imported =
+                        ModelImporter::ImportModel(
+                            importSettingsAssetPath,
+                            asset->guid,
+                            engine.resourceManager->GetAssetDatabase(),
+                            previewCPUMeshes,
+                            previewBinaryPath,
+                            false // No escribir en Library.
+                        );
+
+                    if (imported)
+                    {
+                        engine.render->SetModelPreviewMeshes(
+                            previewCPUMeshes
+                        );
+
+                        previewAssetPath = importSettingsAssetPath;
+                    }
+                    else
+                    {
+                        AddConsoleLog(
+                            "Could not load model preview: " +
+                            importSettingsAssetPath
+                        );
+                    }
+
+                    // Render ya tiene sus propios recursos GPU.
+                    previewCPUMeshes.clear();
+                }
+                // ====================================================
+                // LOAD TEXTURE PREVIEW
+                // ====================================================
+
+                if (asset->assetType == "texture" &&
+                    engine.render != nullptr)
+                {
+                    std::map<std::string, std::string> options;
+
+                    options["option.flip_horizontal"] =
+                        importFlipX ? "true" : "false";
+
+                    options["option.flip_vertical"] =
+                        importFlipY ? "true" : "false";
+
+                    const char* filteringOptions[] =
+                    {
+                        "nearest", "linear", "trilinear"
+                    };
+
+                    const char* wrappingOptions[] =
+                    {
+                        "repeat", "clamp", "mirrored_repeat"
+                    };
+
+                    options["option.filtering"] =
+                        filteringOptions[importFiltering];
+
+                    options["option.wrapping"] =
+                        wrappingOptions[importWrapping];
+
+                    Texture previewTexture;
+
+                    if (engine.resourceManager->LoadTexture(
+                        importSettingsAssetPath.c_str(),
+                        previewTexture,
+                        &options))
+                    {
+                        engine.render->UpdateImportSettingsTexturePreview(
+                            previewTexture,
+                            options["option.filtering"],
+                            options["option.wrapping"]
+                        );
+                    }
+                    else
+                    {
+                        AddConsoleLog(
+                            "Could not load texture preview: " +
+                            importSettingsAssetPath
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    ImGui::SetNextWindowSize(
+        ImVec2(760.0f, 480.0f),
+        ImGuiCond_Appearing
+    );
+
+    if (ImGui::BeginPopupModal(
+        "Import Settings",
+        nullptr,
+        ImGuiWindowFlags_NoResize))
+    {
+        Engine& engine = Engine::GetInstance();
+
+        const AssetInfo* asset = nullptr;
+
+        if (engine.resourceManager != nullptr)
+        {
+            asset = engine.resourceManager
+                ->GetAssetDatabase()
+                .FindByPath(importSettingsAssetPath);
+        }
+
+        if (asset == nullptr)
+        {
+            ImGui::TextColored(
+                ImVec4(1, 0.3f, 0.3f, 1),
+                "Asset not found."
+            );
+        }
+        else
+        {
+            const bool isModel = asset->assetType == "model";
+            const bool isTexture = asset->assetType == "texture";
+
+            ImGui::Text(
+                "Import Settings: %s",
+                std::filesystem::path(importSettingsAssetPath)
+                .filename().string().c_str()
+            );
+
+            ImGui::TextDisabled(
+                "Importer: %s",
+                asset->importer.c_str()
+            );
+
+            ImGui::Separator();
+
+            // =================================================
+            // LEFT PANEL: OPTIONS
+            // =================================================
+
+            bool importSettingsChanged = false;
+
+            ImGui::BeginChild(
+                "ImportSettingsOptions",
+                ImVec2(350.0f, -45.0f),
+                true
+            );
+
+            if (isModel)
+            {
+                ImGui::Text("MODEL SETTINGS");
+                ImGui::Separator();
+
+                ImGui::Text("Geometry");
+
+                ImGui::SetNextItemWidth(-1.0f);
+
+                importSettingsChanged |= ImGui::InputText(
+                    "Global Scale",
+                    importGlobalScale,
+                    sizeof(importGlobalScale)
+                );
+
+                ImGui::Spacing();
+                ImGui::Text("Coordinate System");
+
+                const char* axisOptions[] =
+                {
+                    "X", "-X", "Y", "-Y", "Z", "-Z"
+                };
+
+                ImGui::SetNextItemWidth(-1.0f);
+
+                importSettingsChanged |= ImGui::Combo(
+                    "Up Axis",
+                    &importUpAxis,
+                    axisOptions,
+                    IM_ARRAYSIZE(axisOptions)
+                );
+
+                ImGui::SetNextItemWidth(-1.0f);
+
+                importSettingsChanged |= ImGui::Combo(
+                    "Forward Axis",
+                    &importForwardAxis,
+                    axisOptions,
+                    IM_ARRAYSIZE(axisOptions)
+                );
+
+                ImGui::Spacing();
+                ImGui::Separator();
+
+                ImGui::Text("Additional Options");
+
+                ImGui::BeginDisabled();
+
+                bool triangulate = true;
+                bool ignoreCameras = true;
+                bool ignoreLights = true;
+
+                ImGui::Checkbox("Triangulate", &triangulate);
+                ImGui::Checkbox("Ignore Cameras", &ignoreCameras);
+                ImGui::Checkbox("Ignore Lights", &ignoreLights);
+
+                ImGui::EndDisabled();
+
+                ImGui::TextDisabled(
+                    "These options are currently fixed by the importer."
+                );
+            }
+            else if (isTexture)
+            {
+                ImGui::Text("TEXTURE SETTINGS");
+                ImGui::Separator();
+
+                ImGui::Text("Filtering");
+
+                const char* filteringOptions[] =
+                {
+                    "Nearest", "Linear", "Trilinear"
+                };
+
+                ImGui::SetNextItemWidth(-1.0f);
+
+                importSettingsChanged |= ImGui::Combo(
+                    "Filter Mode",
+                    &importFiltering,
+                    filteringOptions,
+                    IM_ARRAYSIZE(filteringOptions)
+                );
+
+                ImGui::Spacing();
+
+                ImGui::Text("Wrapping");
+
+                const char* wrappingOptions[] =
+                {
+                    "Repeat",
+                    "Clamp to Edge",
+                    "Mirrored Repeat"
+                };
+
+                ImGui::SetNextItemWidth(-1.0f);
+
+                importSettingsChanged |= ImGui::Combo(
+                    "Wrap Mode",
+                    &importWrapping,
+                    wrappingOptions,
+                    IM_ARRAYSIZE(wrappingOptions)
+                );
+
+                ImGui::Spacing();
+                ImGui::Separator();
+
+                ImGui::Text("Image Transform");
+
+                importSettingsChanged |= ImGui::Checkbox(
+                    "Flip Horizontally (X)",
+                    &importFlipX
+                );
+
+                importSettingsChanged |= ImGui::Checkbox(
+                    "Flip Vertically (Y)",
+                    &importFlipY
+                );
+            }
+
+            ImGui::EndChild();
+
+            ImGui::SameLine();
+
+            // ====================================================
+            // UPDATE IMPORT PREVIEW WHEN SETTINGS CHANGE
+            // ====================================================
+
+            if (importSettingsChanged && engine.render != nullptr)
+            {
+                if (isModel)
+                {
+                    float scale = 1.0f;
+                    bool validScale = true;
+
+                    try
+                    {
+                        scale = std::stof(importGlobalScale);
+
+                        if (!std::isfinite(scale) || scale <= 0.0f)
+                            validScale = false;
+                    }
+                    catch (...)
+                    {
+                        validScale = false;
+                    }
+
+                    // No intentamos importar mientras el valor sea inválido.
+                    if (validScale)
+                    {
+                        const char* axisOptions[] =
+                        {
+                            "X", "-X", "Y", "-Y", "Z", "-Z"
+                        };
+
+                        std::map<std::string, std::string> options;
+
+                        options["option.global_scale"] =
+                            std::to_string(scale);
+
+                        options["option.up_axis"] =
+                            axisOptions[importUpAxis];
+
+                        options["option.forward_axis"] =
+                            axisOptions[importForwardAxis];
+
+                        // Eliminar el preview anterior.
+                        engine.render->ClearModelPreview();
+
+                        previewCPUMeshes.clear();
+
+                        std::string previewBinaryPath;
+
+                        const bool imported =
+                            ModelImporter::ImportModel(
+                                importSettingsAssetPath,
+                                asset->guid,
+                                engine.resourceManager->GetAssetDatabase(),
+                                previewCPUMeshes,
+                                previewBinaryPath,
+                                false,
+                                &options
+                            );
+
+                        if (imported)
+                        {
+                            engine.render->SetModelPreviewMeshes(
+                                previewCPUMeshes
+                            );
+                        }
+                        else
+                        {
+                            AddConsoleLog(
+                                "Could not update model preview: " +
+                                importSettingsAssetPath
+                            );
+                        }
+
+                        // Render ya tiene sus recursos GPU.
+                        previewCPUMeshes.clear();
+                    }
+                }
+                else if (isTexture)
+                {
+                    const char* filteringOptions[] =
+                    {
+                        "nearest", "linear", "trilinear"
+                    };
+
+                    const char* wrappingOptions[] =
+                    {
+                        "repeat", "clamp", "mirrored_repeat"
+                    };
+
+                    std::map<std::string, std::string> options;
+
+                    options["option.flip_horizontal"] =
+                        importFlipX ? "true" : "false";
+
+                    options["option.flip_vertical"] =
+                        importFlipY ? "true" : "false";
+
+                    options["option.filtering"] =
+                        filteringOptions[importFiltering];
+
+                    options["option.wrapping"] =
+                        wrappingOptions[importWrapping];
+
+                    Texture previewTexture;
+
+                    if (engine.resourceManager->LoadTexture(
+                        importSettingsAssetPath.c_str(),
+                        previewTexture,
+                        &options))
+                    {
+                        engine.render->UpdateImportSettingsTexturePreview(
+                            previewTexture,
+                            options["option.filtering"],
+                            options["option.wrapping"]
+                        );
+                    }
+                    else
+                    {
+                        AddConsoleLog(
+                            "Could not update texture preview: " +
+                            importSettingsAssetPath
+                        );
+                    }
+                }
+            }
+
+            // =================================================
+            // RIGHT PANEL: PREVIEW
+            // =================================================
+
+            ImGui::BeginChild(
+                "ImportSettingsPreview",
+                ImVec2(0.0f, -45.0f),
+                true
+            );
+
+            ImGui::Text("PREVIEW");
+            ImGui::Separator();
+
+            if (isTexture)
+            {
+                ImGui::TextWrapped("Texture preview");
+
+                if (engine.render != nullptr)
+                {
+                    // Carga la textura si todavía no está en caché.
+                    const GLuint previewTexture =
+                        engine.render->GetTexturePreview(
+                            importSettingsAssetPath
+                        );
+
+                    int textureWidth = 0;
+                    int textureHeight = 0;
+
+                    const bool hasTextureInfo =
+                        engine.render->GetOverrideTextureInfo(
+                            importSettingsAssetPath,
+                            textureWidth,
+                            textureHeight
+                        );
+
+                    if (previewTexture == 0)
+                    {
+                        ImGui::TextColored(
+                            ImVec4(1, 0, 0, 1),
+                            "ERROR: Texture could not be loaded."
+                        );
+                    }
+                    else if (!hasTextureInfo ||
+                        textureWidth <= 0 ||
+                        textureHeight <= 0)
+                    {
+                        ImGui::TextColored(
+                            ImVec4(1, 0, 0, 1),
+                            "ERROR: Invalid texture dimensions."
+                        );
+                    }
+                    else
+                    {
+                        const ImVec2 available =
+                            ImGui::GetContentRegionAvail();
+
+                        const float scale = std::min(
+                            available.x / static_cast<float>(textureWidth),
+                            available.y / static_cast<float>(textureHeight)
+                        );
+
+                        const ImVec2 imageSize(
+                            textureWidth * scale,
+                            textureHeight * scale
+                        );
+
+                        ImGui::SetCursorPosX(
+                            ImGui::GetCursorPosX() +
+                            (available.x - imageSize.x) * 0.5f
+                        );
+
+                        ImVec2 uv0(
+                            importFlipX ? 1.0f : 0.0f,
+                            importFlipY ? 1.0f : 0.0f
+                        );
+
+                        ImVec2 uv1(
+                            importFlipX ? 0.0f : 1.0f,
+                            importFlipY ? 0.0f : 1.0f
+                        );
+
+                        ImGui::Image(
+                            (ImTextureID)(intptr_t)previewTexture,
+                            imageSize,
+                            uv0,
+                            uv1
+                        );
+                    }
+                }
+            }
+            else if (isModel)
+            {
+                ImGui::Text("3D MODEL PREVIEW");
+                ImGui::Separator();
+
+                if (engine.render != nullptr)
+                {
+                    ImVec2 available = ImGui::GetContentRegionAvail();
+
+                    const int previewWidth =
+                        (std::max)(1, static_cast<int>(available.x));
+
+                    const int previewHeight =
+                        (std::max)(1, static_cast<int>(available.y - 30.0f));
+
+                    const GLuint previewTexture =
+                        engine.render->RenderModelPreview(
+                            previewWidth,
+                            previewHeight
+                        );
+
+                    if (previewTexture != 0)
+                    {
+                        ImGui::Image(
+                            (ImTextureID)(intptr_t)previewTexture,
+                            ImVec2(
+                                static_cast<float>(previewWidth),
+                                static_cast<float>(previewHeight)
+                            ),
+                            ImVec2(0.0f, 1.0f),
+                            ImVec2(1.0f, 0.0f)
+                        );
+                    }
+                    else
+                    {
+                        ImGui::TextDisabled(
+                            "No model available for preview."
+                        );
+                    }
+                }
+            }
+
+            ImGui::EndChild();
+
+            // =================================================
+            // FOOTER
+            // =================================================
+
+            ImGui::Separator();
+
+            if (ImGui::Button("Apply", ImVec2(120.0f, 0.0f)))
+            {
+                std::map<std::string, std::string> options;
+
+                if (isModel)
+                {
+                    float scale = 1.0f;
+
+                    try
+                    {
+                        scale = std::stof(importGlobalScale);
+
+                        if (!std::isfinite(scale) || scale <= 0.0f)
+                            throw std::invalid_argument("Invalid scale");
+                    }
+                    catch (...)
+                    {
+                        AddConsoleLog(
+                            "Invalid global scale. Enter a positive number."
+                        );
+
+                        ImGui::EndPopup();
+                        return;
+                    }
+
+                    const char* axisOptions[] =
+                    {
+                        "X", "-X", "Y", "-Y", "Z", "-Z"
+                    };
+
+                    options["option.global_scale"] =
+                        std::to_string(scale);
+
+                    options["option.up_axis"] =
+                        axisOptions[importUpAxis];
+
+                    options["option.forward_axis"] =
+                        axisOptions[importForwardAxis];
+                }
+                else if (isTexture)
+                {
+                    const char* filteringOptions[] =
+                    {
+                        "nearest", "linear", "trilinear"
+                    };
+
+                    const char* wrappingOptions[] =
+                    {
+                        "repeat", "clamp", "mirrored_repeat"
+                    };
+
+                    options["option.filtering"] =
+                        filteringOptions[importFiltering];
+
+                    options["option.wrapping"] =
+                        wrappingOptions[importWrapping];
+
+                    options["option.flip_horizontal"] =
+                        importFlipX ? "true" : "false";
+
+                    options["option.flip_vertical"] =
+                        importFlipY ? "true" : "false";
+                }
+
+                if (engine.resourceManager->GetAssetDatabase()
+                    .UpdateImportOptions(
+                        importSettingsAssetPath,
+                        options))
+                {
+                    if (engine.resourceManager->ReimportAsset(
+                        importSettingsAssetPath))
+                    {
+                        AddConsoleLog(
+                            "Asset reimported successfully: " +
+                            std::filesystem::path(importSettingsAssetPath)
+                            .filename().string()
+                        );
+                    }
+                    else
+                    {
+                        AddConsoleLog(
+                            "Settings saved, but asset reimport failed: " +
+                            importSettingsAssetPath
+                        );
+                    }
+                }
+                else
+                {
+                    AddConsoleLog(
+                        "Could not save import settings: " +
+                        importSettingsAssetPath
+                    );
+                }
+
+                if (engine.render != nullptr)
+                {
+                    engine.render->ClearModelPreview();
+                    engine.render->ClearImportSettingsTexturePreview();
+                }
+
+                ImGui::CloseCurrentPopup();
+            }
+
+            ImGui::SameLine();
+
+            if (ImGui::Button("Cancel", ImVec2(120.0f, 0.0f)))
+            {
+                if (engine.render != nullptr)
+                {
+                    engine.render->ClearModelPreview();
+                    engine.render->ClearImportSettingsTexturePreview();
+                }
+
+                ImGui::CloseCurrentPopup();
+            }
+        }
+
+        ImGui::EndPopup();
+    }
+
 
     // ========================================================
     // FOLDER NAME POPUP

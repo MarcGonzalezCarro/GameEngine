@@ -645,7 +645,10 @@ MeshGPU Render::UploadMesh(const Mesh& mesh)
                 texture))
             {
                 // 3. Subirla a la GPU
-                GLuint textureID = UploadTexture(texture);
+                GLuint textureID = UploadTexture(
+                    texture,
+                    mesh.diffuseTexture
+                );
 
                 if (textureID != 0)
                 {
@@ -1094,38 +1097,92 @@ void Render::DeleteMesh(MeshGPU& mesh)
 
 }
 
-GLuint Render::UploadTexture(const Texture& texture)
+GLuint Render::UploadTexture(
+    const Texture& texture,
+    const std::string& textureGUID)
 {
     GLuint id = 0;
 
     glGenTextures(1, &id);
     glBindTexture(GL_TEXTURE_2D, id);
 
+    GLint minFilter = GL_LINEAR_MIPMAP_LINEAR;
+    GLint magFilter = GL_LINEAR;
+
+    GLint wrapMode = GL_REPEAT;
+
+    if (!textureGUID.empty())
+    {
+        auto& resourceManager =
+            *Engine::GetInstance().resourceManager;
+
+        const AssetInfo* asset =
+            resourceManager.GetAssetDatabase().FindByGUID(
+                textureGUID
+            );
+
+        if (asset != nullptr)
+        {
+            auto filtering =
+                asset->importOptions.find("option.filtering");
+
+            if (filtering != asset->importOptions.end())
+            {
+                if (filtering->second == "nearest")
+                {
+                    minFilter = GL_NEAREST;
+                    magFilter = GL_NEAREST;
+                }
+                else if (filtering->second == "linear")
+                {
+                    minFilter = GL_LINEAR;
+                    magFilter = GL_LINEAR;
+                }
+                else if (filtering->second == "trilinear")
+                {
+                    minFilter = GL_LINEAR_MIPMAP_LINEAR;
+                    magFilter = GL_LINEAR;
+                }
+            }
+
+            auto wrapping =
+                asset->importOptions.find("option.wrapping");
+
+            if (wrapping != asset->importOptions.end())
+            {
+                if (wrapping->second == "clamp")
+                    wrapMode = GL_CLAMP_TO_EDGE;
+                else if (wrapping->second == "mirrored_repeat")
+                    wrapMode = GL_MIRRORED_REPEAT;
+                else
+                    wrapMode = GL_REPEAT;
+            }
+        }
+    }
 
     glTexParameteri(
         GL_TEXTURE_2D,
         GL_TEXTURE_MIN_FILTER,
-        GL_LINEAR_MIPMAP_LINEAR
+        minFilter
     );
 
     glTexParameteri(
         GL_TEXTURE_2D,
         GL_TEXTURE_MAG_FILTER,
-        GL_LINEAR
+        magFilter
     );
 
     glTexParameteri(
         GL_TEXTURE_2D,
         GL_TEXTURE_WRAP_S,
-        GL_REPEAT
+        wrapMode
     );
 
     glTexParameteri(
         GL_TEXTURE_2D,
         GL_TEXTURE_WRAP_T,
-        GL_REPEAT
+        wrapMode
     );
-
 
     glTexImage2D(
         GL_TEXTURE_2D,
@@ -1139,8 +1196,9 @@ GLuint Render::UploadTexture(const Texture& texture)
         texture.pixels.data()
     );
 
-
-    glGenerateMipmap(GL_TEXTURE_2D);
+    // Solo necesitamos mipmaps para filtros que los utilizan.
+    if (minFilter == GL_LINEAR_MIPMAP_LINEAR)
+        glGenerateMipmap(GL_TEXTURE_2D);
 
     glBindTexture(GL_TEXTURE_2D, 0);
 
@@ -1884,6 +1942,32 @@ bool Render::CleanUp()
     LOG("Render::CleanUp");
 
     bool ret = true;
+
+    // --------------------------------------------------------
+    // MODEL PREVIEW CLEANUP
+    // --------------------------------------------------------
+
+    ClearModelPreview();
+
+    ClearImportSettingsTexturePreview();
+
+    if (previewDepthRBO != 0)
+    {
+        glDeleteRenderbuffers(1, &previewDepthRBO);
+        previewDepthRBO = 0;
+    }
+
+    if (previewColorTexture != 0)
+    {
+        glDeleteTextures(1, &previewColorTexture);
+        previewColorTexture = 0;
+    }
+
+    if (previewFBO != 0)
+    {
+        glDeleteFramebuffers(1, &previewFBO);
+        previewFBO = 0;
+    }
 
 
     // --------------------------------------------------------
@@ -3296,9 +3380,617 @@ void Render::DrawSelectionOutline(
     glUseProgram(0);
 }
 
-//Framebuffers para el imgui
-//Utilizar stack/LIFO para gameObjects (DFS)
-//Memoria cache lifo, mirar
-//Guardar indices de gameobjects para evitar punteros apuntando a null al hacer reparenting
-//Guardar indices a materiales para no cargar a memoria materiales repetidos
-//Separar importers de save/load | Solo Engine necesita import
+void Render::InvalidateTexture(
+    const std::string& textureGUID)
+{
+    auto it = textureCache.find(textureGUID);
+
+    if (it == textureCache.end())
+        return;
+
+    if (it->second.textureID != 0)
+    {
+        glDeleteTextures(
+            1,
+            &it->second.textureID
+        );
+    }
+
+    textureCache.erase(it);
+}
+
+
+// ============================================================
+// CLEAR MODEL PREVIEW
+// ============================================================
+
+void Render::ClearModelPreview()
+{
+    for (MeshGPU& mesh : previewMeshes)
+        DeleteMesh(mesh);
+
+    previewMeshes.clear();
+
+    previewCenter = glm::vec3(0.0f);
+    previewRadius = 1.0f;
+}
+
+
+// ============================================================
+// SET MODEL PREVIEW MESHES
+// ============================================================
+
+bool Render::SetModelPreviewMeshes(
+    const std::vector<Mesh>& meshes)
+{
+    ClearModelPreview();
+
+    if (meshes.empty())
+    {
+        LOG("Model preview: no meshes to display");
+        return false;
+    }
+
+    glm::vec3 boundsMin(
+        std::numeric_limits<float>::max()
+    );
+
+    glm::vec3 boundsMax(
+        std::numeric_limits<float>::lowest()
+    );
+
+    // Calculate model bounds.
+    for (const Mesh& mesh : meshes)
+    {
+        if (mesh.vertices == nullptr)
+            continue;
+
+        for (GLuint i = 0; i < mesh.num_vertices; ++i)
+        {
+            const glm::vec3 position(
+                mesh.vertices[i * 5 + 0],
+                mesh.vertices[i * 5 + 1],
+                mesh.vertices[i * 5 + 2]
+            );
+
+            boundsMin = glm::min(boundsMin, position);
+            boundsMax = glm::max(boundsMax, position);
+        }
+    }
+
+    previewCenter = (boundsMin + boundsMax) * 0.5f;
+
+    // Calculate radius.
+    previewRadius = 0.0f;
+
+    for (const Mesh& mesh : meshes)
+    {
+        if (mesh.vertices == nullptr)
+            continue;
+
+        for (GLuint i = 0; i < mesh.num_vertices; ++i)
+        {
+            const glm::vec3 position(
+                mesh.vertices[i * 5 + 0],
+                mesh.vertices[i * 5 + 1],
+                mesh.vertices[i * 5 + 2]
+            );
+
+            previewRadius = (std::max)(
+                previewRadius,
+                glm::length(position - previewCenter)
+                );
+        }
+    }
+
+    if (previewRadius < 0.001f)
+        previewRadius = 1.0f;
+
+    // Upload preview meshes to GPU.
+    for (const Mesh& mesh : meshes)
+    {
+        if (mesh.num_vertices == 0 ||
+            mesh.num_indices == 0)
+        {
+            continue;
+        }
+
+        MeshGPU gpuMesh = UploadMesh(mesh);
+
+        previewMeshes.push_back(gpuMesh);
+    }
+
+    LOG("Model preview loaded: %zu meshes",
+        previewMeshes.size());
+
+    return !previewMeshes.empty();
+}
+
+
+// ============================================================
+// RENDER MODEL PREVIEW
+// ============================================================
+
+GLuint Render::RenderModelPreview(int width, int height)
+{
+    if (previewMeshes.empty())
+        return 0;
+
+    width = (std::max)(width, 1);
+    height = (std::max)(height, 1);
+
+    // --------------------------------------------------------
+    // SAVE OPENGL STATE
+    // --------------------------------------------------------
+
+    GLint previousFramebuffer = 0;
+    GLint previousViewport[4] = {};
+
+    GLint previousProgram = 0;
+    GLint previousVAO = 0;
+
+    GLint previousActiveTexture = 0;
+    GLint previousTexture = 0;
+
+    glGetIntegerv(
+        GL_FRAMEBUFFER_BINDING,
+        &previousFramebuffer
+    );
+
+    glGetIntegerv(
+        GL_VIEWPORT,
+        previousViewport
+    );
+
+    glGetIntegerv(
+        GL_CURRENT_PROGRAM,
+        &previousProgram
+    );
+
+    glGetIntegerv(
+        GL_VERTEX_ARRAY_BINDING,
+        &previousVAO
+    );
+
+    glGetIntegerv(
+        GL_ACTIVE_TEXTURE,
+        &previousActiveTexture
+    );
+
+    glActiveTexture(GL_TEXTURE0);
+
+    glGetIntegerv(
+        GL_TEXTURE_BINDING_2D,
+        &previousTexture
+    );
+
+    const GLboolean previousDepthTest =
+        glIsEnabled(GL_DEPTH_TEST);
+
+    const GLboolean previousCullFace =
+        glIsEnabled(GL_CULL_FACE);
+
+    // --------------------------------------------------------
+    // CREATE FRAMEBUFFER IF NECESSARY
+    // --------------------------------------------------------
+
+    if (previewFBO == 0)
+    {
+        glGenFramebuffers(1, &previewFBO);
+
+        glGenTextures(1, &previewColorTexture);
+
+        glGenRenderbuffers(1, &previewDepthRBO);
+
+        glBindFramebuffer(
+            GL_FRAMEBUFFER,
+            previewFBO
+        );
+
+        glBindTexture(
+            GL_TEXTURE_2D,
+            previewColorTexture
+        );
+
+        glTexParameteri(
+            GL_TEXTURE_2D,
+            GL_TEXTURE_MIN_FILTER,
+            GL_LINEAR
+        );
+
+        glTexParameteri(
+            GL_TEXTURE_2D,
+            GL_TEXTURE_MAG_FILTER,
+            GL_LINEAR
+        );
+
+        glTexParameteri(
+            GL_TEXTURE_2D,
+            GL_TEXTURE_WRAP_S,
+            GL_CLAMP_TO_EDGE
+        );
+
+        glTexParameteri(
+            GL_TEXTURE_2D,
+            GL_TEXTURE_WRAP_T,
+            GL_CLAMP_TO_EDGE
+        );
+
+        glFramebufferTexture2D(
+            GL_FRAMEBUFFER,
+            GL_COLOR_ATTACHMENT0,
+            GL_TEXTURE_2D,
+            previewColorTexture,
+            0
+        );
+
+        glBindRenderbuffer(
+            GL_RENDERBUFFER,
+            previewDepthRBO
+        );
+
+        glFramebufferRenderbuffer(
+            GL_FRAMEBUFFER,
+            GL_DEPTH_ATTACHMENT,
+            GL_RENDERBUFFER,
+            previewDepthRBO
+        );
+    }
+
+    // --------------------------------------------------------
+    // RESIZE FRAMEBUFFER
+    // --------------------------------------------------------
+
+    if (previewWidth != width ||
+        previewHeight != height)
+    {
+        previewWidth = width;
+        previewHeight = height;
+
+        glBindTexture(
+            GL_TEXTURE_2D,
+            previewColorTexture
+        );
+
+        glTexImage2D(
+            GL_TEXTURE_2D,
+            0,
+            GL_RGBA8,
+            width,
+            height,
+            0,
+            GL_RGBA,
+            GL_UNSIGNED_BYTE,
+            nullptr
+        );
+
+        glBindRenderbuffer(
+            GL_RENDERBUFFER,
+            previewDepthRBO
+        );
+
+        glRenderbufferStorage(
+            GL_RENDERBUFFER,
+            GL_DEPTH_COMPONENT24,
+            width,
+            height
+        );
+    }
+
+    glBindFramebuffer(
+        GL_FRAMEBUFFER,
+        previewFBO
+    );
+
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) !=
+        GL_FRAMEBUFFER_COMPLETE)
+    {
+        LOG("ERROR: Model preview framebuffer incomplete");
+
+        glBindFramebuffer(
+            GL_FRAMEBUFFER,
+            previousFramebuffer
+        );
+
+        glViewport(
+            previousViewport[0],
+            previousViewport[1],
+            previousViewport[2],
+            previousViewport[3]
+        );
+
+        glUseProgram(previousProgram);
+        glBindVertexArray(previousVAO);
+
+        glBindTexture(GL_TEXTURE_2D, previousTexture);
+        glActiveTexture(previousActiveTexture);
+
+        return 0;
+    }
+
+    glViewport(0, 0, width, height);
+
+    glEnable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+
+    glClearColor(
+        0.16f,
+        0.17f,
+        0.20f,
+        1.0f
+    );
+
+    glClear(
+        GL_COLOR_BUFFER_BIT |
+        GL_DEPTH_BUFFER_BIT
+    );
+
+    // --------------------------------------------------------
+    // PREVIEW CAMERA
+    // --------------------------------------------------------
+
+    const float aspect =
+        static_cast<float>(width) /
+        static_cast<float>(height);
+
+    const glm::vec3 cameraDirection =
+        glm::normalize(glm::vec3(1.0f, 0.75f, 1.5f));
+
+    const float cameraDistance =
+        previewRadius * 3.0f;
+
+    const glm::vec3 cameraPosition =
+        previewCenter + cameraDirection * cameraDistance;
+
+    const glm::mat4 view =
+        glm::lookAt(
+            cameraPosition,
+            previewCenter,
+            glm::vec3(0.0f, 1.0f, 0.0f)
+        );
+
+    const glm::mat4 projection =
+        glm::perspective(
+            glm::radians(45.0f),
+            aspect,
+            (std::max)(0.01f, previewRadius * 0.001f),
+            cameraDistance + previewRadius * 10.0f
+        );
+
+    const glm::mat4 model =
+        glm::scale(
+            glm::translate(
+                glm::mat4(1.0f),
+                -previewCenter
+            ),
+            glm::vec3(1.0f)
+        );
+
+    // --------------------------------------------------------
+    // DRAW MODEL
+    // --------------------------------------------------------
+
+    glUseProgram(shaderProgram);
+
+    const GLint mvpLocation =
+        glGetUniformLocation(shaderProgram, "mvp");
+
+    const GLint hasTextureLocation =
+        glGetUniformLocation(shaderProgram, "hasTexture");
+
+    const GLint textureLocation =
+        glGetUniformLocation(shaderProgram, "diffuseTexture");
+
+    const GLint colorLocation =
+        glGetUniformLocation(shaderProgram, "diffuseColor");
+
+    glUniform1i(textureLocation, 0);
+
+    for (const MeshGPU& mesh : previewMeshes)
+    {
+        const glm::mat4 mvp =
+            projection * view * model;
+
+        glUniformMatrix4fv(
+            mvpLocation,
+            1,
+            GL_FALSE,
+            glm::value_ptr(mvp)
+        );
+
+        glUniform4fv(
+            colorLocation,
+            1,
+            glm::value_ptr(mesh.diffuseColor)
+        );
+
+        glUniform1i(
+            hasTextureLocation,
+            mesh.textureID != 0 ? GL_TRUE : GL_FALSE
+        );
+
+        glActiveTexture(GL_TEXTURE0);
+
+        glBindTexture(
+            GL_TEXTURE_2D,
+            mesh.textureID
+        );
+
+        DrawMesh(mesh);
+    }
+
+    // --------------------------------------------------------
+    // RESTORE OPENGL STATE
+    // --------------------------------------------------------
+
+    glBindTexture(
+        GL_TEXTURE_2D,
+        previousTexture
+    );
+
+    glActiveTexture(
+        previousActiveTexture
+    );
+
+    glBindVertexArray(previousVAO);
+    glUseProgram(previousProgram);
+
+    glBindFramebuffer(
+        GL_FRAMEBUFFER,
+        previousFramebuffer
+    );
+
+    glViewport(
+        previousViewport[0],
+        previousViewport[1],
+        previousViewport[2],
+        previousViewport[3]
+    );
+
+    if (previousDepthTest)
+        glEnable(GL_DEPTH_TEST);
+    else
+        glDisable(GL_DEPTH_TEST);
+
+    if (previousCullFace)
+        glEnable(GL_CULL_FACE);
+    else
+        glDisable(GL_CULL_FACE);
+
+    return previewColorTexture;
+}
+
+// ============================================================
+// IMPORT SETTINGS TEXTURE PREVIEW
+// ============================================================
+
+GLuint Render::UpdateImportSettingsTexturePreview(
+    const Texture& texture,
+    const std::string& filtering,
+    const std::string& wrapping)
+{
+    if (texture.pixels.empty() ||
+        texture.width <= 0 ||
+        texture.height <= 0)
+    {
+        return 0;
+    }
+
+    // Eliminar la textura de preview anterior.
+    ClearImportSettingsTexturePreview();
+
+    glGenTextures(1, &importSettingsTexturePreview);
+
+    glBindTexture(
+        GL_TEXTURE_2D,
+        importSettingsTexturePreview
+    );
+
+    // --------------------------------------------------------
+    // FILTERING
+    // --------------------------------------------------------
+
+    GLint minFilter = GL_LINEAR_MIPMAP_LINEAR;
+    GLint magFilter = GL_LINEAR;
+
+    if (filtering == "nearest")
+    {
+        minFilter = GL_NEAREST;
+        magFilter = GL_NEAREST;
+    }
+    else if (filtering == "linear")
+    {
+        minFilter = GL_LINEAR;
+        magFilter = GL_LINEAR;
+    }
+    else if (filtering == "trilinear")
+    {
+        minFilter = GL_LINEAR_MIPMAP_LINEAR;
+        magFilter = GL_LINEAR;
+    }
+
+    glTexParameteri(
+        GL_TEXTURE_2D,
+        GL_TEXTURE_MIN_FILTER,
+        minFilter
+    );
+
+    glTexParameteri(
+        GL_TEXTURE_2D,
+        GL_TEXTURE_MAG_FILTER,
+        magFilter
+    );
+
+    // --------------------------------------------------------
+    // WRAPPING
+    // --------------------------------------------------------
+
+    GLint wrapMode = GL_REPEAT;
+
+    if (wrapping == "clamp")
+    {
+        wrapMode = GL_CLAMP_TO_EDGE;
+    }
+    else if (wrapping == "mirrored_repeat")
+    {
+        wrapMode = GL_MIRRORED_REPEAT;
+    }
+
+    glTexParameteri(
+        GL_TEXTURE_2D,
+        GL_TEXTURE_WRAP_S,
+        wrapMode
+    );
+
+    glTexParameteri(
+        GL_TEXTURE_2D,
+        GL_TEXTURE_WRAP_T,
+        wrapMode
+    );
+
+    // --------------------------------------------------------
+    // UPLOAD PIXELS
+    // --------------------------------------------------------
+
+    glTexImage2D(
+        GL_TEXTURE_2D,
+        0,
+        GL_RGBA8,
+        texture.width,
+        texture.height,
+        0,
+        GL_RGBA,
+        GL_UNSIGNED_BYTE,
+        texture.pixels.data()
+    );
+
+    if (minFilter == GL_LINEAR_MIPMAP_LINEAR)
+    {
+        glGenerateMipmap(GL_TEXTURE_2D);
+    }
+
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    return importSettingsTexturePreview;
+}
+
+
+GLuint Render::GetImportSettingsTexturePreview() const
+{
+    return importSettingsTexturePreview;
+}
+
+
+void Render::ClearImportSettingsTexturePreview()
+{
+    if (importSettingsTexturePreview != 0)
+    {
+        glDeleteTextures(
+            1,
+            &importSettingsTexturePreview
+        );
+
+        importSettingsTexturePreview = 0;
+    }
+}
+

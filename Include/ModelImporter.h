@@ -14,7 +14,9 @@ public:
         const std::string& modelGUID,
         const AssetDatabase& assetDatabase,
         std::vector<Mesh>& importedMeshes,
-        std::string& outputBinaryPath
+        std::string& outputBinaryPath,
+        bool saveToLibrary = true,
+        const std::map<std::string, std::string>* optionsOverride = nullptr
     );
 
 private:

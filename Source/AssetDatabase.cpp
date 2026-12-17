@@ -80,7 +80,12 @@ namespace
             return
             {
                 { "option.triangulate", "true" },
-                { "option.assimp_preset", "TargetRealtime_MaxQuality" }
+                { "option.assimp_preset", "TargetRealtime_MaxQuality" },
+                { "option.global_scale", "1.0" },
+                { "option.up_axis", "Y" },
+                { "option.forward_axis", "-Z" },
+                { "option.ignore_cameras", "true" },
+                { "option.ignore_lights", "true" }
             };
         }
 
@@ -89,7 +94,10 @@ namespace
             return
             {
                 { "option.output_format", "RGBA8" },
-                { "option.flip_vertical", "true" }
+                { "option.flip_vertical", "true" },
+                { "option.flip_horizontal", "false" },
+                { "option.filtering", "trilinear" },
+                { "option.wrapping", "repeat" }
             };
         }
 
@@ -520,4 +528,44 @@ const std::vector<AssetInfo>& AssetDatabase::GetAssets() const
 size_t AssetDatabase::GetAssetCount() const
 {
     return assets.size();
+}
+
+bool AssetDatabase::UpdateImportOptions(
+    const std::string& assetPath,
+    const std::map<std::string, std::string>& options)
+{
+    const std::string normalizedPath = NormalizePath(assetPath);
+
+    auto pathIt = assetsByPath.find(normalizedPath);
+
+    if (pathIt == assetsByPath.end())
+        return false;
+
+    AssetInfo& asset = assets[pathIt->second];
+
+    std::map<std::string, std::string> metadata;
+
+    if (!ReadMetaFile(asset.metaPath, metadata))
+        return false;
+
+    for (const auto& option : options)
+    {
+        if (option.first.rfind("option.", 0) != 0)
+            continue;
+
+        metadata[option.first] = option.second;
+    }
+
+    if (!WriteMetaFile(asset.metaPath, metadata))
+        return false;
+
+    asset.importOptions.clear();
+
+    for (const auto& entry : metadata)
+    {
+        if (entry.first.rfind("option.", 0) == 0)
+            asset.importOptions[entry.first] = entry.second;
+    }
+
+    return true;
 }

@@ -91,7 +91,8 @@ public:
 
     bool LoadTexture(
         const char* file_path,
-        Texture& texture
+        Texture& texture,
+        const std::map<std::string, std::string>* optionsOverride = nullptr
     );
 
     // --------------------------------------------------------
@@ -140,6 +141,8 @@ public:
     {
         return assetsRoot;
     }
+
+    bool ReimportAsset(const std::string& assetPath);
 private:
 
     // --------------------------------------------------------

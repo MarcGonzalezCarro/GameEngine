@@ -8,27 +8,257 @@
 #include <assimp/scene.h>
 #include <assimp/postprocess.h>
 
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+
 #include <glm/glm.hpp>
 
 #include <filesystem>
 #include <cstring>
 #include <memory>
 
+namespace
+{
+    std::string GetOption(
+        const AssetInfo* asset,
+        const std::string& key,
+        const std::string& defaultValue)
+    {
+        if (asset == nullptr)
+            return defaultValue;
+
+        auto it = asset->importOptions.find(key);
+
+        if (it == asset->importOptions.end())
+            return defaultValue;
+
+        return it->second;
+    }
+
+    float GetFloatOption(
+        const AssetInfo* asset,
+        const std::string& key,
+        float defaultValue)
+    {
+        try
+        {
+            return std::stof(
+                GetOption(asset, key, std::to_string(defaultValue))
+            );
+        }
+        catch (...)
+        {
+            return defaultValue;
+        }
+    }
+
+    glm::vec3 ParseAxis(const std::string& axis)
+    {
+        if (axis == "X")  return glm::vec3(1, 0, 0);
+        if (axis == "-X") return glm::vec3(-1, 0, 0);
+
+        if (axis == "Y")  return glm::vec3(0, 1, 0);
+        if (axis == "-Y") return glm::vec3(0, -1, 0);
+
+        if (axis == "Z")  return glm::vec3(0, 0, 1);
+        if (axis == "-Z") return glm::vec3(0, 0, -1);
+
+        return glm::vec3(0, 0, -1);
+    }
+
+    glm::mat3 BuildAxisConversion(
+        const std::string& upAxis,
+        const std::string& forwardAxis)
+    {
+        glm::vec3 sourceUp = ParseAxis(upAxis);
+        glm::vec3 sourceForward = ParseAxis(forwardAxis);
+
+        // No permitir que Up y Forward sean paralelos.
+        if (std::abs(glm::dot(sourceUp, sourceForward)) > 0.001f)
+        {
+            sourceUp = glm::vec3(0, 1, 0);
+            sourceForward = glm::vec3(0, 0, -1);
+        }
+
+        const glm::vec3 sourceRight =
+            glm::normalize(glm::cross(sourceForward, sourceUp));
+
+        const glm::vec3 destinationRight(1, 0, 0);
+        const glm::vec3 destinationUp(0, 1, 0);
+        const glm::vec3 destinationForward(0, 0, -1);
+
+        const glm::mat3 sourceBasis(
+            sourceRight,
+            sourceUp,
+            sourceForward
+        );
+
+        const glm::mat3 destinationBasis(
+            destinationRight,
+            destinationUp,
+            destinationForward
+        );
+
+        return destinationBasis * glm::transpose(sourceBasis);
+    }
+}
+
+
 bool ModelImporter::ImportModel(
     const std::string& modelPath,
     const std::string& modelGUID,
     const AssetDatabase& assetDatabase,
     std::vector<Mesh>& importedMeshes,
-    std::string& outputBinaryPath)
+    std::string& outputBinaryPath,
+    bool saveToLibrary,
+    const std::map<std::string, std::string>* optionsOverride)
 {
     LOG("ModelImporter: importing model: %s", modelPath.c_str());
 
     importedMeshes.clear();
     outputBinaryPath.clear();
 
-    // --------------------------------------------------------
-    // IMPORTAR CON ASSIMP
-    // --------------------------------------------------------
+    // ========================================================
+    // IMPORT SETTINGS (.META)
+    // ========================================================
+
+    float globalScale = 1.0f;
+    std::string upAxis = "Y";
+    std::string forwardAxis = "-Z";
+
+    const AssetInfo* modelAsset =
+        assetDatabase.FindByGUID(modelGUID);
+
+    // Si recibimos opciones temporales, tienen prioridad.
+    // Si no, utilizamos las opciones guardadas en el .meta.
+    const std::map<std::string, std::string>* options = optionsOverride;
+
+    if (options == nullptr && modelAsset != nullptr)
+    {
+        options = &modelAsset->importOptions;
+    }
+
+    if (options != nullptr)
+    {
+        auto GetOption = [options](
+            const std::string& key,
+            const std::string& defaultValue) -> std::string
+            {
+                auto it = options->find(key);
+
+                if (it != options->end())
+                    return it->second;
+
+                return defaultValue;
+            };
+
+        try
+        {
+            globalScale = std::stof(
+                GetOption("option.global_scale", "1.0")
+            );
+
+            if (!std::isfinite(globalScale) || globalScale <= 0.0f)
+            {
+                LOG("WARNING: Invalid global scale. Using 1.0");
+                globalScale = 1.0f;
+            }
+        }
+        catch (...)
+        {
+            LOG("WARNING: Could not parse global scale. Using 1.0");
+            globalScale = 1.0f;
+        }
+
+        upAxis = GetOption("option.up_axis", "Y");
+        forwardAxis = GetOption("option.forward_axis", "-Z");
+    }
+
+    LOG("Import settings | Scale: %.3f | Up: %s | Forward: %s",
+        globalScale,
+        upAxis.c_str(),
+        forwardAxis.c_str());
+
+    // ========================================================
+    // AXIS CONVERSION
+    // ========================================================
+
+    auto ParseAxis = [](std::string axis, glm::vec3& result) -> bool
+        {
+            // Normalize to uppercase.
+            for (char& c : axis)
+                c = static_cast<char>(std::toupper(
+                    static_cast<unsigned char>(c)));
+
+            if (axis == "X")
+                result = glm::vec3(1, 0, 0);
+            else if (axis == "-X")
+                result = glm::vec3(-1, 0, 0);
+            else if (axis == "Y")
+                result = glm::vec3(0, 1, 0);
+            else if (axis == "-Y")
+                result = glm::vec3(0, -1, 0);
+            else if (axis == "Z")
+                result = glm::vec3(0, 0, 1);
+            else if (axis == "-Z")
+                result = glm::vec3(0, 0, -1);
+            else
+                return false;
+
+            return true;
+        };
+
+    glm::vec3 sourceUp;
+    glm::vec3 sourceForward;
+
+    glm::mat3 axisConversion(1.0f);
+
+    bool validAxes =
+        ParseAxis(upAxis, sourceUp) &&
+        ParseAxis(forwardAxis, sourceForward);
+
+    // Up and Forward must be perpendicular.
+    if (validAxes &&
+        std::abs(glm::dot(sourceUp, sourceForward)) < 0.001f)
+    {
+        // Engine coordinate system:
+        // Up      = +Y
+        // Forward = -Z
+
+        const glm::vec3 targetUp(0, 1, 0);
+        const glm::vec3 targetForward(0, 0, -1);
+
+        // Construct source and target coordinate bases.
+        const glm::vec3 sourceRight =
+            glm::normalize(glm::cross(sourceForward, sourceUp));
+
+        const glm::vec3 targetRight =
+            glm::normalize(glm::cross(targetForward, targetUp));
+
+        const glm::mat3 sourceBasis(
+            sourceRight,
+            sourceUp,
+            sourceForward
+        );
+
+        const glm::mat3 targetBasis(
+            targetRight,
+            targetUp,
+            targetForward
+        );
+
+        // Orthonormal basis inverse = transpose.
+        axisConversion = targetBasis * glm::transpose(sourceBasis);
+    }
+    else
+    {
+        LOG("WARNING: Invalid axis configuration. Using default axes.");
+    }
+
+    // ========================================================
+    // IMPORT WITH ASSIMP
+    // ========================================================
 
     const aiScene* importedScene = aiImportFile(
         modelPath.c_str(),
@@ -47,7 +277,6 @@ bool ModelImporter::ImportModel(
         return false;
     }
 
-    // Garantizar que Assimp se libera incluso si hay un error.
     std::unique_ptr<const aiScene, decltype(&aiReleaseImport)> scene(
         importedScene,
         &aiReleaseImport
@@ -69,9 +298,9 @@ bool ModelImporter::ImportModel(
 
     LOG("Assimp imported %u meshes", scene->mNumMeshes);
 
-    // --------------------------------------------------------
-    // CONVERTIR MESHES
-    // --------------------------------------------------------
+    // ========================================================
+    // CONVERT MESHES
+    // ========================================================
 
     importedMeshes.reserve(scene->mNumMeshes);
 
@@ -88,23 +317,21 @@ bool ModelImporter::ImportModel(
         Mesh mesh;
 
         // ----------------------------------------------------
-        // NOMBRE
+        // NAME
         // ----------------------------------------------------
 
         mesh.name = aiMeshData->mName.C_Str();
 
         if (mesh.name.empty())
-        {
             mesh.name = "Mesh" + std::to_string(i);
-        }
 
         // ----------------------------------------------------
-        // VÉRTICES: XYZ + UV
+        // VERTICES: XYZ + UV
         // ----------------------------------------------------
 
         mesh.num_vertices = aiMeshData->mNumVertices;
 
-        // Obtener el canal UV que utiliza la textura del material.
+        // Get the UV channel used by the diffuse material.
         unsigned int uvIndex = 0;
         aiTextureMapping mapping = aiTextureMapping_UV;
 
@@ -132,6 +359,7 @@ bool ModelImporter::ImportModel(
                         aiMeshData->GetNumUVChannels()
                     );
                 }
+
                 aiUVTransform uvTransform;
 
                 if (uvMaterial->Get(
@@ -161,10 +389,8 @@ bool ModelImporter::ImportModel(
 
         if (mapping != aiTextureMapping_UV)
         {
-            LOG(
-                "WARNING: Mesh %s uses non-UV texture mapping",
-                mesh.name.c_str()
-            );
+            LOG("WARNING: Mesh %s uses non-UV texture mapping",
+                mesh.name.c_str());
         }
 
         if (mesh.num_vertices > 0)
@@ -175,17 +401,24 @@ bool ModelImporter::ImportModel(
 
             for (unsigned int v = 0; v < mesh.num_vertices; ++v)
             {
-                // Posición XYZ.
-                mesh.vertices[v * 5 + 0] =
-                    aiMeshData->mVertices[v].x;
+                // Original position.
+                const aiVector3D& originalPosition =
+                    aiMeshData->mVertices[v];
 
-                mesh.vertices[v * 5 + 1] =
-                    aiMeshData->mVertices[v].y;
+                // Apply axis conversion and global scale.
+                const glm::vec3 convertedPosition =
+                    axisConversion *
+                    glm::vec3(
+                        originalPosition.x,
+                        originalPosition.y,
+                        originalPosition.z
+                    ) * globalScale;
 
-                mesh.vertices[v * 5 + 2] =
-                    aiMeshData->mVertices[v].z;
+                mesh.vertices[v * 5 + 0] = convertedPosition.x;
+                mesh.vertices[v * 5 + 1] = convertedPosition.y;
+                mesh.vertices[v * 5 + 2] = convertedPosition.z;
 
-                // Coordenadas UV del canal indicado por el material.
+                // UV coordinates.
                 if (uvIndex < AI_MAX_NUMBER_OF_TEXTURECOORDS &&
                     aiMeshData->HasTextureCoords(uvIndex))
                 {
@@ -202,6 +435,10 @@ bool ModelImporter::ImportModel(
                 }
             }
         }
+
+        // ----------------------------------------------------
+        // UV RANGE LOG
+        // ----------------------------------------------------
 
         if (mesh.num_vertices > 0)
         {
@@ -228,9 +465,8 @@ bool ModelImporter::ImportModel(
             );
         }
 
-
         // ----------------------------------------------------
-        // ÍNDICES
+        // INDICES
         // ----------------------------------------------------
 
         if (aiMeshData->HasFaces())
@@ -243,7 +479,6 @@ bool ModelImporter::ImportModel(
             {
                 const aiFace& face = aiMeshData->mFaces[f];
 
-                // Una cara necesita al menos 3 vértices.
                 if (face.mNumIndices < 3)
                 {
                     LOG(
@@ -257,7 +492,6 @@ bool ModelImporter::ImportModel(
                     continue;
                 }
 
-                // Validar índices.
                 bool validFace = true;
 
                 for (unsigned int j = 0;
@@ -273,16 +507,13 @@ bool ModelImporter::ImportModel(
 
                 if (!validFace)
                 {
-                    LOG(
-                        "WARNING: Ignoring invalid face %u in mesh %u",
-                        f,
-                        i
-                    );
+                    LOG("WARNING: Ignoring invalid face %u in mesh %u",
+                        f, i);
 
                     continue;
                 }
 
-                // Triangular la cara mediante triangle fan.
+                // Triangulate using triangle fan.
                 for (unsigned int j = 1;
                     j < face.mNumIndices - 1;
                     ++j)
@@ -308,9 +539,8 @@ bool ModelImporter::ImportModel(
             }
         }
 
-
         // ----------------------------------------------------
-        // MATERIAL Y TEXTURA
+        // MATERIAL AND TEXTURE
         // ----------------------------------------------------
 
         if (aiMeshData->mMaterialIndex < scene->mNumMaterials)
@@ -337,8 +567,7 @@ bool ModelImporter::ImportModel(
                 mesh.diffuseColor = glm::vec4(1.0f);
             }
 
-            if (material->GetTextureCount(
-                aiTextureType_DIFFUSE) > 0)
+            if (material->GetTextureCount(aiTextureType_DIFFUSE) > 0)
             {
                 aiString texturePath;
 
@@ -362,10 +591,8 @@ bool ModelImporter::ImportModel(
                         {
                             mesh.diffuseTexture = textureAsset->guid;
 
-                            LOG(
-                                "Mesh texture resolved to GUID: %s",
-                                mesh.diffuseTexture.c_str()
-                            );
+                            LOG("Mesh texture resolved to GUID: %s",
+                                mesh.diffuseTexture.c_str());
                         }
                         else
                         {
@@ -394,9 +621,9 @@ bool ModelImporter::ImportModel(
         importedMeshes.push_back(std::move(mesh));
     }
 
-    // --------------------------------------------------------
-    // COMPROBAR RESULTADO
-    // --------------------------------------------------------
+    // ========================================================
+    // CHECK RESULT
+    // ========================================================
 
     if (importedMeshes.empty())
     {
@@ -404,10 +631,12 @@ bool ModelImporter::ImportModel(
         return false;
     }
 
-    // --------------------------------------------------------
-    // SERIALIZAR EN LIBRARY
-    // --------------------------------------------------------
+    // ========================================================
+    // SERIALIZE INTO LIBRARY
+    // ========================================================
 
+    if (saveToLibrary)
+{
     if (!MeshSerializer::SaveModel(
         importedMeshes,
         0,
@@ -423,12 +652,16 @@ bool ModelImporter::ImportModel(
 
     LOG("Model imported and serialized successfully: %s",
         outputBinaryPath.c_str());
-
-    LOG("Total imported meshes: %d",
-        static_cast<int>(importedMeshes.size()));
+}
+else
+{
+    LOG("Model imported for preview only: %s",
+        modelPath.c_str());
+}
 
     return true;
 }
+
 
 
 // ============================================================

@@ -3,6 +3,7 @@
 // ============================================================
 
 #include "ResourceManager.h"
+#include "Render.h"
 #include "ModelImporter.h"
 #include "TextureSerializer.h"
 #include "Log.h"
@@ -397,6 +398,68 @@ namespace
             remaining
         );
     }
+
+    void FlipTexturePixels(
+        Texture& texture,
+        bool flipX,
+        bool flipY)
+    {
+        if (texture.pixels.empty() ||
+            texture.width <= 0 ||
+            texture.height <= 0 ||
+            texture.channels <= 0)
+        {
+            return;
+        }
+
+        const size_t width =
+            static_cast<size_t>(texture.width);
+
+        const size_t height =
+            static_cast<size_t>(texture.height);
+
+        const size_t channels =
+            static_cast<size_t>(texture.channels);
+
+        const size_t rowSize = width * channels;
+
+        if (flipX)
+        {
+            for (size_t y = 0; y < height; ++y)
+            {
+                for (size_t x = 0; x < width / 2; ++x)
+                {
+                    const size_t left = y * rowSize + x * channels;
+                    const size_t right =
+                        y * rowSize + (width - 1 - x) * channels;
+
+                    for (size_t c = 0; c < channels; ++c)
+                    {
+                        std::swap(
+                            texture.pixels[left + c],
+                            texture.pixels[right + c]
+                        );
+                    }
+                }
+            }
+        }
+
+        if (flipY)
+        {
+            for (size_t y = 0; y < height / 2; ++y)
+            {
+                const size_t opposite = height - 1 - y;
+
+                for (size_t x = 0; x < rowSize; ++x)
+                {
+                    std::swap(
+                        texture.pixels[y * rowSize + x],
+                        texture.pixels[opposite * rowSize + x]
+                    );
+                }
+            }
+        }
+    }
 }
 
 
@@ -745,511 +808,255 @@ bool ResourceManager::PostUpdate()
 // Carga un fichero mediante Assimp
 // ============================================================
 
+
 bool ResourceManager::LoadModel(const char* file_path)
 {
-    LOG("Loading model: %s", file_path);
+    namespace fs = std::filesystem;
 
-    std::string modelPath = file_path;
+    // --------------------------------------------------------
+    // 1. VALIDAR RUTA
+    // --------------------------------------------------------
 
-    size_t lastSlash = modelPath.find_last_of("/\\");
-
-    std::string modelDirectory;
-
-    if (lastSlash != std::string::npos)
+    if (file_path == nullptr || file_path[0] == '\0')
     {
-        modelDirectory = modelPath.substr(0, lastSlash + 1);
-    }
-
-    // ========================================================
-    // IMPORTAR ESCENA
-    // ========================================================
-
-    const aiScene* scene = aiImportFile(
-        file_path,
-        aiProcessPreset_TargetRealtime_MaxQuality |
-        aiProcess_Triangulate |
-        aiProcess_TransformUVCoords
-    );
-
-    if (scene == nullptr)
-    {
-        LOG(
-            "Error loading scene %s: %s",
-            file_path,
-            aiGetErrorString()
-        );
-
+        LOG("ERROR: LoadModel received an empty path");
         return false;
     }
 
-    if (!scene->HasMeshes())
-    {
-        LOG("Scene contains no meshes: %s", file_path);
+    const fs::path modelFile(file_path);
 
-        aiReleaseImport(scene);
+    std::error_code error;
+
+    if (!fs::exists(modelFile, error) ||
+        !fs::is_regular_file(modelFile, error))
+    {
+        LOG("ERROR: Model file does not exist: %s", file_path);
         return false;
     }
+
+    const std::string modelPath = modelFile.string();
+    const std::string modelName = modelFile.stem().string();
+
+    if (modelName.empty())
+    {
+        LOG("ERROR: Could not determine model name: %s",
+            file_path);
+        return false;
+    }
+
+    LOG("Loading model: %s", modelPath.c_str());
+
+    // --------------------------------------------------------
+    // 2. VALIDAR ESCENA
+    // --------------------------------------------------------
 
     auto engineScene = Engine::GetInstance().scene;
 
     if (!engineScene)
     {
         LOG("ERROR: No active scene available");
-
-        aiReleaseImport(scene);
         return false;
     }
-    
 
-    // ========================================================
-    // ASSET META
-    // ========================================================
+    // --------------------------------------------------------
+    // 3. EL MODELO DEBE ESTAR DENTRO DE ASSETS
+    // --------------------------------------------------------
 
-    if (IsInsideAssetsDirectory(modelPath, assetsRoot))
+    if (!IsInsideAssetsDirectory(modelPath, assetsRoot))
     {
-        const std::map<std::string, std::string> importOptions =
-        {
-            { "option.triangulate", "true" },
-            { "option.assimp_preset", "TargetRealtime_MaxQuality" }
-        };
+        LOG(
+            "ERROR: Model must be inside Assets to be registered "
+            "and serialized in Library: %s",
+            modelPath.c_str()
+        );
 
-        if (!EnsureMetaFile(
-            modelPath,
-            "model",
-            "Assimp",
-            importOptions))
-        {
-            LOG(
-                "ERROR: Could not create model meta: %s",
-                modelPath.c_str()
-            );
+        return false;
+    }
 
-            aiReleaseImport(scene);
+    // --------------------------------------------------------
+    // 4. ASEGURAR META
+    // --------------------------------------------------------
+
+    const std::map<std::string, std::string> importOptions =
+    {
+        { "option.triangulate", "true" },
+        { "option.assimp_preset", "TargetRealtime_MaxQuality" }
+    };
+
+    if (!EnsureMetaFile(
+        modelPath,
+        "model",
+        "Assimp",
+        importOptions))
+    {
+        LOG("ERROR: Could not create model meta: %s",
+            modelPath.c_str());
+
+        return false;
+    }
+
+    // --------------------------------------------------------
+    // 5. OBTENER GUID DEL MODELO
+    // --------------------------------------------------------
+
+    const AssetInfo* assetInfo =
+        assetDatabase.FindByPath(modelPath);
+
+    if (assetInfo == nullptr)
+    {
+        LOG("Asset not found. Refreshing AssetDatabase...");
+
+        if (!assetDatabase.Refresh(assetsRoot.string()))
+        {
+            LOG("ERROR: AssetDatabase refresh failed");
+            return false;
+        }
+
+        assetInfo = assetDatabase.FindByPath(modelPath);
+    }
+
+    if (assetInfo == nullptr)
+    {
+        LOG("ERROR: Model is not registered: %s",
+            modelPath.c_str());
+
+        return false;
+    }
+
+    if (assetInfo->assetType != "model" &&
+        assetInfo->assetType != "mesh")
+    {
+        LOG("ERROR: Asset is not a supported model: %s | Type: %s",
+            modelPath.c_str(),
+            assetInfo->assetType.c_str());
+
+        return false;
+    }
+
+    const std::string modelGUID = assetInfo->guid;
+
+    if (!IsValidGUID(modelGUID))
+    {
+        LOG("ERROR: Invalid model GUID: %s",
+            modelGUID.c_str());
+
+        return false;
+    }
+
+    // --------------------------------------------------------
+    // 6. IMPORTAR CON MODEL IMPORTER
+    // --------------------------------------------------------
+
+    std::vector<Mesh> importedMeshes;
+    std::string binaryPath;
+
+    LOG("Importing model through ModelImporter...");
+
+    if (!ModelImporter::ImportModel(
+        modelPath,
+        modelGUID,
+        assetDatabase,
+        importedMeshes,
+        binaryPath))
+    {
+        LOG("ERROR: ModelImporter failed: %s",
+            modelPath.c_str());
+
+        return false;
+    }
+
+    if (importedMeshes.empty())
+    {
+        LOG("ERROR: Model contains no valid meshes: %s",
+            modelPath.c_str());
+
+        return false;
+    }
+
+    LOG("Imported meshes: %d",
+        static_cast<int>(importedMeshes.size()));
+
+    // --------------------------------------------------------
+    // 7. AÑADIR MESHES AL RESOURCE MANAGER
+    // --------------------------------------------------------
+
+    const std::size_t firstMeshIndex = meshes.size();
+
+    meshes.reserve(firstMeshIndex + importedMeshes.size());
+
+    for (Mesh& mesh : importedMeshes)
+    {
+        if (mesh.vertices == nullptr ||
+            mesh.num_vertices == 0)
+        {
+            LOG("ERROR: Invalid mesh without vertices: %s",
+                mesh.name.c_str());
+
+            meshes.resize(firstMeshIndex);
+            meshRegistry.erase(modelGUID);
+            return false;
+        }
+
+        if (mesh.indices == nullptr ||
+            mesh.num_indices == 0)
+        {
+            LOG("ERROR: Invalid mesh without indices: %s",
+                mesh.name.c_str());
+
+            meshes.resize(firstMeshIndex);
+            meshRegistry.erase(modelGUID);
+            return false;
+        }
+
+        const std::size_t meshIndex = meshes.size();
+
+        meshes.push_back(std::move(mesh));
+
+        if (!RegisterMesh(
+            modelGUID,
+            meshIndex - firstMeshIndex,
+            meshIndex))
+        {
+            LOG("ERROR: Could not register mesh: %s",
+                meshes.back().name.c_str());
+
+            meshes.resize(firstMeshIndex);
+            meshRegistry.erase(modelGUID);
             return false;
         }
     }
 
-    std::string modelGUID;
-
-    if (IsInsideAssetsDirectory(modelPath, assetsRoot))
-    {
-        LOG("Looking for asset path: %s", modelPath.c_str());
-
-        for (const AssetInfo& asset : assetDatabase.GetAssets())
-        {
-            LOG("Registered asset: %s | GUID: %s",
-                asset.path.c_str(),
-                asset.guid.c_str());
-        }
-
-        const AssetInfo* assetInfo =
-            assetDatabase.FindByPath(modelPath);
-
-        // Si el archivo se ha añadido después del escaneo inicial,
-        // actualizar la base de datos.
-        if (assetInfo == nullptr)
-        {
-            LOG("Asset not found in database. Refreshing...");
-
-            if (!assetDatabase.Refresh(assetsRoot.string()))
-            {
-                LOG("ERROR: Could not refresh AssetDatabase");
-                aiReleaseImport(scene);
-                return false;
-            }
-
-            assetInfo = assetDatabase.FindByPath(modelPath);
-        }
-
-        if (assetInfo != nullptr)
-        {
-            modelGUID = assetInfo->guid;
-        }
-        else
-        {
-            LOG("ERROR: Model not registered in AssetDatabase: %s",
-                modelPath.c_str());
-
-            aiReleaseImport(scene);
-            return false;
-        }
-    }
-
-    std::string modelName = modelPath.substr(lastSlash + 1);
-
-    const size_t dot = modelName.find_last_of('.');
-
-    if (dot != std::string::npos)
-    {
-        modelName = modelName.substr(0, dot);
-    }
+    // --------------------------------------------------------
+    // 8. CREAR GAMEOBJECT RAÍZ
+    // --------------------------------------------------------
 
     GameObject& modelObject =
         engineScene->CreateGameObject(modelName);
 
-    LOG("========== RESOURCE MANAGER SCENE DEBUG ==========");
-    LOG("Scene pointer: %p", static_cast<void*>(&engineScene));
-    LOG("Model pointer: %p", static_cast<void*>(&modelObject));
+    LOG("Created model GameObject: %s | GUID: %s",
+        modelName.c_str(),
+        modelGUID.c_str());
 
-    const auto& roots = engineScene->GetRootObjects();
+    // --------------------------------------------------------
+    // 9. CREAR UN HIJO POR CADA SUBMESH
+    // --------------------------------------------------------
 
-    LOG("Root objects count: %d", static_cast<int>(roots.size()));
-
-    if (!roots.empty())
+    for (std::size_t i = 0;
+        i < importedMeshes.size();
+        ++i)
     {
-        GameObject* root = roots.front().get();
+        const std::size_t meshIndex =
+            firstMeshIndex + i;
 
-        LOG("Root name: %s", root->GetName().c_str());
-        LOG("Root pointer: %p", static_cast<void*>(root));
-        LOG(
-            "Root children AFTER CreateGameObject: %d",
-            static_cast<int>(root->GetChildren().size())
-        );
-    }
-
-    LOG("Model name: %s", modelObject.GetName().c_str());
-    LOG("========== END RESOURCE MANAGER DEBUG ==========");
-
-
-    LOG(
-        "Created model GameObject: %s | UID: %s",
-        modelObject.GetName().c_str(),
-        modelObject.GetUID().c_str()
-    );
-    // ========================================================
-    // COMPROBAR RESULTADO
-    // ========================================================
-
-    if (scene == nullptr)
-    {
-        LOG(
-            "Error loading scene %s: %s",
-            file_path,
-            aiGetErrorString()
-        );
-
-        return false;
-    }
-
-
-    if (!scene->HasMeshes())
-    {
-        LOG(
-            "Error: scene %s does not contain meshes",
-            file_path
-        );
-
-        aiReleaseImport(scene);
-
-        return false;
-    }
-
-
-    LOG(
-        "Scene loaded successfully: %s",
-        file_path
-    );
-
-    LOG(
-        "Number of meshes: %d",
-        scene->mNumMeshes
-    );
-
-    const size_t firstMeshIndex = meshes.size();
-
-    // ========================================================
-    // ITERAR MESHES
-    // ========================================================
-
-    for (GLuint i = 0; i < scene->mNumMeshes; ++i)
-    {
-        const aiMesh* ai_mesh = scene->mMeshes[i];
-
-
-
-        if (ai_mesh == nullptr)
-        {
-            LOG(
-                "WARNING: Mesh %d is null",
-                i
-            );
-
-            continue;
-        }
-
-
-        Mesh mesh;
-
-
-        // ====================================================
-        // VÉRTICES
-        // ====================================================
-
-        mesh.num_vertices = ai_mesh->mNumVertices;
-
-        if (mesh.num_vertices > 0)
-        {
-            mesh.vertices =
-                new float[mesh.num_vertices * 5];
-
-            for (GLuint v = 0; v < mesh.num_vertices; ++v)
-            {
-                mesh.vertices[v * 5 + 0] =
-                    ai_mesh->mVertices[v].x;
-
-                mesh.vertices[v * 5 + 1] =
-                    ai_mesh->mVertices[v].y;
-
-                mesh.vertices[v * 5 + 2] =
-                    ai_mesh->mVertices[v].z;
-
-                if (ai_mesh->HasTextureCoords(0))
-                {
-                    mesh.vertices[v * 5 + 3] =
-                        ai_mesh->mTextureCoords[0][v].x;
-
-                    mesh.vertices[v * 5 + 4] =
-                        ai_mesh->mTextureCoords[0][v].y;
-                }
-                else
-                {
-                    mesh.vertices[v * 5 + 3] = 0.0f;
-                    mesh.vertices[v * 5 + 4] = 0.0f;
-                }
-            }
-
-            
-        }
-
-
-        LOG(
-            "New mesh %d with %d vertices",
-            i,
-            mesh.num_vertices
-        );
-
-
-
-        // ====================================================
-        // ÍNDICES
-        // ====================================================
-
-        if (ai_mesh->HasFaces())
-        {
-            std::vector<GLuint> indices;
-
-            for (GLuint j = 0; j < ai_mesh->mNumFaces; ++j)
-            {
-                const aiFace& face = ai_mesh->mFaces[j];
-
-                if (face.mNumIndices < 3)
-                {
-                    LOG(
-                        "WARNING: Mesh %d face %d ignored: only %d indices",
-                        i,
-                        j,
-                        face.mNumIndices
-                    );
-
-                    continue;
-                }
-
-                // Comprobar que todos los índices apuntan
-                // a vértices existentes.
-                bool validFace = true;
-
-                for (GLuint k = 0; k < face.mNumIndices; ++k)
-                {
-                    if (face.mIndices[k] >= ai_mesh->mNumVertices)
-                    {
-                        validFace = false;
-                        break;
-                    }
-                }
-
-                if (!validFace)
-                {
-                    LOG(
-                        "WARNING: Mesh %d face %d has invalid vertex indices",
-                        i,
-                        j
-                    );
-
-                    continue;
-                }
-
-                // Triangular la cara mediante triangle fan.
-                // Para triángulos normales genera exactamente
-                // el mismo resultado.
-                for (GLuint k = 1; k < face.mNumIndices - 1; ++k)
-                {
-                    indices.push_back(face.mIndices[0]);
-                    indices.push_back(face.mIndices[k]);
-                    indices.push_back(face.mIndices[k + 1]);
-                }
-            }
-
-            mesh.num_indices = static_cast<GLuint>(indices.size());
-
-            if (mesh.num_indices > 0)
-            {
-                mesh.indices = new GLuint[mesh.num_indices];
-
-                memcpy(
-                    mesh.indices,
-                    indices.data(),
-                    mesh.num_indices * sizeof(GLuint)
-                );
-            }
-
-            LOG(
-                "Mesh %d with %d indices",
-                i,
-                mesh.num_indices
-            );
-        }
-        else
-        {
-            LOG("WARNING: Mesh %d has no faces", i);
-        }
-
-
-        // ========================================================
-        // MATERIAL / TEXTURA
-        // ========================================================
-
-        if (ai_mesh->mMaterialIndex < scene->mNumMaterials)
-        {
-            const aiMaterial* material =
-                scene->mMaterials[ai_mesh->mMaterialIndex];
-
-            // ========================================================
-            // COLOR DIFUSO DEL MATERIAL
-            // ========================================================
-
-            aiColor4D diffuseColor(1.0f, 1.0f, 1.0f, 1.0f);
-
-            if (aiGetMaterialColor(
-                material,
-                AI_MATKEY_COLOR_DIFFUSE,
-                &diffuseColor) == AI_SUCCESS)
-            {
-                mesh.diffuseColor = glm::vec4(
-                    diffuseColor.r,
-                    diffuseColor.g,
-                    diffuseColor.b,
-                    diffuseColor.a
-                );
-            }
-            else
-            {
-                mesh.diffuseColor = glm::vec4(1.0f);
-            }
-
-            LOG("Mesh %d diffuse color: R=%.2f G=%.2f B=%.2f",
-                i,
-                mesh.diffuseColor.r,
-                mesh.diffuseColor.g,
-                mesh.diffuseColor.b);
-
-            if (material->GetTextureCount(
-                aiTextureType_DIFFUSE) > 0)
-            {
-                aiString texturePath;
-
-                if (material->GetTexture(
-                    aiTextureType_DIFFUSE,
-                    0,
-                    &texturePath) == AI_SUCCESS)
-                {
-                    std::string texturePathString =
-                        texturePath.C_Str();
-
-                    std::string resolvedTexture;
-
-                    if (ResolveTexturePath(
-                        texturePathString,
-                        modelDirectory,
-                        resolvedTexture))
-                    {
-                        const AssetInfo* textureAsset =
-                            assetDatabase.FindByPath(resolvedTexture);
-
-                        if (textureAsset != nullptr &&
-                            textureAsset->assetType == "texture")
-                        {
-                            mesh.diffuseTexture = textureAsset->guid;
-
-                            LOG(
-                                "Mesh texture resolved to GUID: %s",
-                                mesh.diffuseTexture.c_str()
-                            );
-                        }
-                        else
-                        {
-                            mesh.diffuseTexture.clear();
-
-                            LOG(
-                                "WARNING: Texture not registered in AssetDatabase: %s",
-                                resolvedTexture.c_str()
-                            );
-                        }
-                    }
-                    else
-                    {
-                        mesh.diffuseTexture.clear();
-
-                        LOG(
-                            "WARNING: Mesh %d has no valid texture",
-                            i
-                        );
-                    }
-                }
-            }
-        }
-
-
-        // ====================================================
-        // GUARDAR MESH
-        // ====================================================
-
-       // Obtener el nombre original del mesh desde Assimp.
-        std::string meshName = ai_mesh->mName.C_Str();
-
-        // Si el mesh no tiene nombre, utilizar uno por defecto.
-        if (meshName.empty())
-        {
-            meshName = "Mesh" + std::to_string(i);
-        }
-
-        // Guardar el nombre dentro del propio Mesh.
-        mesh.name = meshName;
-
-        const size_t meshIndex = meshes.size();
-
-        meshes.push_back(std::move(mesh));
-
-        // Registrar la referencia persistente del submesh.
-        if (!modelGUID.empty())
-        {
-            if (!RegisterMesh(modelGUID, i, meshIndex))
-            {
-                LOG(
-                    "ERROR: Could not register imported mesh. GUID: %s | Submesh: %u",
-                    modelGUID.c_str(),
-                    i
-                );
-
-                aiReleaseImport(scene);
-                return false;
-            }
-        }
+        const Mesh& mesh = meshes[meshIndex];
 
         GameObject& meshObject =
-            modelObject.CreateChild(meshName);
+            modelObject.CreateChild(mesh.name);
 
         Component& component =
-            meshObject.CreateComponent(ComponentType::MeshRenderer);
+            meshObject.CreateComponent(
+                ComponentType::MeshRenderer
+            );
 
         auto* meshRenderer =
             static_cast<MeshRenderer*>(&component);
@@ -1257,89 +1064,58 @@ bool ResourceManager::LoadModel(const char* file_path)
         meshRenderer->SetModelReference(modelGUID, i);
         meshRenderer->SetMeshIndex(meshIndex);
 
-        // --------------------------------------------------------
-        // CALCULAR AABB LOCAL DEL MESH
-        // --------------------------------------------------------
-
-        const Mesh& storedMesh = meshes[meshIndex];
+        // ----------------------------------------------------
+        // CALCULAR BOUNDS LOCALES
+        // ----------------------------------------------------
 
         AABB localBounds;
         localBounds.Clear();
 
-        if (storedMesh.vertices != nullptr &&
-            storedMesh.num_vertices > 0)
+        for (GLuint vertex = 0;
+            vertex < mesh.num_vertices;
+            ++vertex)
         {
-            for (GLuint vertex = 0;
-                vertex < storedMesh.num_vertices;
-                ++vertex)
-            {
-                const std::size_t offset =
-                    static_cast<std::size_t>(vertex) * 5;
+            const std::size_t offset =
+                static_cast<std::size_t>(vertex) * 5;
 
-                const glm::vec3 position(
-                    storedMesh.vertices[offset],
-                    storedMesh.vertices[offset + 1],
-                    storedMesh.vertices[offset + 2]
-                );
+            const glm::vec3 position(
+                mesh.vertices[offset + 0],
+                mesh.vertices[offset + 1],
+                mesh.vertices[offset + 2]
+            );
 
-                localBounds.Encapsulate(position);
-            }
+            localBounds.Encapsulate(position);
         }
 
         meshRenderer->SetLocalBounds(localBounds);
 
         LOG(
-            "Mesh local bounds: %s | Valid: %s",
-            storedMesh.name.c_str(),
-            localBounds.valid ? "YES" : "NO"
+            "Created submesh: %s | Vertices: %u | Indices: %u | Texture: %s",
+            mesh.name.c_str(),
+            mesh.num_vertices,
+            mesh.num_indices,
+            mesh.diffuseTexture.empty()
+            ? "NONE"
+            : mesh.diffuseTexture.c_str()
         );
     }
 
-    // ========================================================
-    // SERIALIZAR MODELO EN LIBRARY
-    // ========================================================
+    // --------------------------------------------------------
+    // 10. RESULTADO
+    // --------------------------------------------------------
 
-    if (!modelGUID.empty())
-    {
-        std::string binaryPath;
-
-        if (MeshSerializer::SaveModel(
-            meshes,
-            firstMeshIndex,
-            modelGUID,
-            binaryPath))
-        {
-            LOG("Model serialized successfully: %s",
-                binaryPath.c_str());
-        }
-        else
-        {
-            LOG("ERROR: Could not serialize model: %s",
-                modelPath.c_str());
-
-            aiReleaseImport(scene);
-            return false;
-        }
-    }
-    else
-    {
-        LOG("Model is outside Assets. Skipping Library serialization.");
-    }
-    // ========================================================
-    // LIBERAR ASSIMP
-    // ========================================================
-
-    aiReleaseImport(scene);
-
-
-    LOG(
-        "Model loaded. Total meshes: %d",
-        meshes.size()
-    );
-
+    LOG("========================================");
+    LOG("MODEL LOADED SUCCESSFULLY");
+    LOG("Name: %s", modelName.c_str());
+    LOG("GUID: %s", modelGUID.c_str());
+    LOG("Meshes: %d",
+        static_cast<int>(importedMeshes.size()));
+    LOG("Library: %s", binaryPath.c_str());
+    LOG("========================================");
 
     return true;
 }
+
 
 // ============================================================
 // LOAD MODEL FROM LIBRARY
@@ -1916,7 +1692,8 @@ bool ResourceManager::LoadTextureFromLibrary(
 
 bool ResourceManager::LoadTexture(
     const char* file_path,
-    Texture& texture)
+    Texture& texture,
+    const std::map<std::string, std::string>* optionsOverride)
 {
     LOG("Loading texture: %s", file_path);
 
@@ -1939,8 +1716,7 @@ bool ResourceManager::LoadTexture(
     }
 
     // Normalizar el origen de la imagen para OpenGL.
-    iluFlipImage();
-
+    
     texture.width = ilGetInteger(IL_IMAGE_WIDTH);
     texture.height = ilGetInteger(IL_IMAGE_HEIGHT);
     texture.channels = 4;
@@ -1953,6 +1729,51 @@ bool ResourceManager::LoadTexture(
 
     memcpy(texture.pixels.data(), ilGetData(), size);
 
+    bool flipX = false;
+    bool flipY = true;
+
+    // Primero utilizamos las opciones temporales del preview.
+    if (optionsOverride != nullptr)
+    {
+        auto xIt = optionsOverride->find(
+            "option.flip_horizontal"
+        );
+
+        if (xIt != optionsOverride->end())
+            flipX = xIt->second == "true";
+
+        auto yIt = optionsOverride->find(
+            "option.flip_vertical"
+        );
+
+        if (yIt != optionsOverride->end())
+            flipY = yIt->second == "true";
+    }
+    else if (IsInsideAssetsDirectory(file_path, assetsRoot))
+    {
+        // Si no hay override, mantenemos el comportamiento habitual.
+        const AssetInfo* asset =
+            assetDatabase.FindByPath(file_path);
+
+        if (asset != nullptr)
+        {
+            auto xIt = asset->importOptions.find(
+                "option.flip_horizontal"
+            );
+
+            if (xIt != asset->importOptions.end())
+                flipX = xIt->second == "true";
+
+            auto yIt = asset->importOptions.find(
+                "option.flip_vertical"
+            );
+
+            if (yIt != asset->importOptions.end())
+                flipY = yIt->second == "true";
+        }
+    }
+
+    FlipTexturePixels(texture, flipX, flipY);
 
     // ========================================================
     // TEXTURE META
@@ -2491,6 +2312,111 @@ bool ResourceManager::RegisterPrimitive(
         primitiveGUID.c_str(),
         meshIndex
     );
+
+    return true;
+}
+
+bool ResourceManager::ReimportAsset(
+    const std::string& assetPath)
+{
+    const AssetInfo* foundAsset =
+        assetDatabase.FindByPath(assetPath);
+
+    if (foundAsset == nullptr)
+    {
+        LOG("ERROR: Asset not found: %s", assetPath.c_str());
+        return false;
+    }
+
+    // Copiar la información porque la base de datos puede actualizarse.
+    const AssetInfo asset = *foundAsset;
+
+    namespace fs = std::filesystem;
+
+    const std::string folderName = asset.guid.substr(0, 2);
+
+    fs::path binaryPath;
+
+    if (asset.assetType == "model")
+    {
+        binaryPath =
+            libraryRoot / "Meshes" / folderName /
+            (asset.guid + ".meshbin");
+    }
+    else if (asset.assetType == "texture")
+    {
+        binaryPath =
+            libraryRoot / "Textures" / folderName /
+            (asset.guid + ".texturebin");
+
+    }
+    else
+    {
+        LOG("ERROR: Unsupported asset type for reimport");
+        return false;
+    }
+
+    if (Engine::GetInstance().render != nullptr)
+    {
+        Engine::GetInstance().render->InvalidateTexture(asset.guid);
+    }
+    std::error_code error;
+
+    fs::remove(binaryPath, error);
+
+    if (error)
+    {
+        LOG("ERROR: Could not remove old Library binary: %s",
+            error.message().c_str());
+
+        return false;
+    }
+
+    if (asset.assetType == "model")
+    {
+        std::vector<Mesh> importedMeshes;
+        std::string outputPath;
+
+        if (!ModelImporter::ImportModel(
+            asset.path,
+            asset.guid,
+            assetDatabase,
+            importedMeshes,
+            outputPath))
+        {
+            LOG("ERROR: Model reimport failed: %s",
+                asset.path.c_str());
+
+            return false;
+        }
+    }
+    else
+    {
+        Texture importedTexture;
+
+        if (!LoadTexture(
+            asset.path.c_str(),
+            importedTexture))
+        {
+            LOG("ERROR: Texture reimport failed: %s",
+                asset.path.c_str());
+
+            return false;
+        }
+
+        std::string outputPath;
+
+        if (!TextureSerializer::SaveTexture(
+            importedTexture,
+            asset.guid,
+            outputPath))
+        {
+            LOG("ERROR: Could not save reimported texture");
+            return false;
+        }
+    }
+
+    LOG("Asset reimported successfully: %s", asset.path.c_str());
 
     return true;
 }

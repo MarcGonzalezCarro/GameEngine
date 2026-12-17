@@ -93,7 +93,12 @@ public:
 
     void DeleteMesh(MeshGPU& mesh);
 
-    GLuint UploadTexture(const Texture& texture);
+    GLuint UploadTexture(
+        const Texture& texture,
+        const std::string& textureGUID = ""
+    );
+
+    void InvalidateTexture(const std::string& textureGUID);
 
     GLuint GetCheckerboardTexture() const
     {
@@ -145,6 +150,25 @@ public:
 
     bool debugDrawOctree = false;
 
+    // ========================================================
+    // MODEL IMPORT PREVIEW
+    // ========================================================
+
+    bool SetModelPreviewMeshes(const std::vector<Mesh>& meshes);
+
+    GLuint RenderModelPreview(int width, int height);
+
+    void ClearModelPreview();
+
+    GLuint UpdateImportSettingsTexturePreview(
+        const Texture& texture,
+        const std::string& filtering,
+        const std::string& wrapping
+    );
+
+    GLuint GetImportSettingsTexturePreview() const;
+
+    void ClearImportSettingsTexturePreview();
 private:
 
     GLuint gridVAO = 0;
@@ -257,4 +281,21 @@ private:
     );
 
     bool wasDebugDrawOctree = false;
+
+    // ========================================================
+    // MODEL PREVIEW FRAMEBUFFER
+    // ========================================================
+
+    GLuint previewFBO = 0;
+    GLuint previewColorTexture = 0;
+    GLuint previewDepthRBO = 0;
+
+    int previewWidth = 0;
+    int previewHeight = 0;
+
+    std::vector<MeshGPU> previewMeshes;
+
+    glm::vec3 previewCenter = glm::vec3(0.0f);
+    float previewRadius = 1.0f;
+    GLuint importSettingsTexturePreview = 0;
 };
