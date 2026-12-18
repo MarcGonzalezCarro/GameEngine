@@ -755,9 +755,12 @@ void Scene::RebuildOctree()
     sceneBounds.min -= glm::vec3(padding);
     sceneBounds.max += glm::vec3(padding);
 
-    if (!octree.Create(sceneBounds, 8, 8))
+    if (!octree.Create(
+        sceneBounds,
+        octree.GetMaxObjectsPerNode(),
+        octree.GetMaxDepth()
+    ))
     {
-        
         return;
     }
 

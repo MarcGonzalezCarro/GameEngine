@@ -47,6 +47,15 @@ public:
     unsigned int GetObjectCount() const;
     bool IsCreated() const;
 
+    // Configuración
+    void SetSettings(
+        unsigned int maxObjects,
+        unsigned int depth
+    );
+
+    unsigned int GetMaxObjectsPerNode() const;
+    unsigned int GetMaxDepth() const;
+
 private:
     struct Node
     {

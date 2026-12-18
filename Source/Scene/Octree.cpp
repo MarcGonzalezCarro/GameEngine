@@ -505,3 +505,26 @@ bool Octree::IsCreated() const
 {
     return root != nullptr;
 }
+
+// ============================================================
+// SETTINGS
+// ============================================================
+
+void Octree::SetSettings(
+    unsigned int maxObjects,
+    unsigned int depth
+)
+{
+    maxObjectsPerNode = (std::max)(1u, maxObjects);
+    maxDepth = (std::max)(1u, depth);
+}
+
+unsigned int Octree::GetMaxObjectsPerNode() const
+{
+    return maxObjectsPerNode;
+}
+
+unsigned int Octree::GetMaxDepth() const
+{
+    return maxDepth;
+}

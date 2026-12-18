@@ -4075,6 +4075,80 @@ void Editor::DrawConfiguration()
                 "Debug Draw Octree",
                 &render.debugDrawOctree
             );
+
+            // ========================================================
+// OCTREE SETTINGS
+// ========================================================
+
+            if (engine.scene != nullptr)
+            {
+                Octree& octree = engine.scene->GetOctree();
+
+                ImGui::Spacing();
+                ImGui::Separator();
+
+                ImGui::Text("Octree Settings");
+
+                int maxObjects = static_cast<int>(
+                    octree.GetMaxObjectsPerNode()
+                    );
+
+                int maxDepth = static_cast<int>(
+                    octree.GetMaxDepth()
+                    );
+
+                bool settingsChanged = false;
+
+                if (ImGui::SliderInt(
+                    "Max Objects Per Node",
+                    &maxObjects,
+                    1,
+                    64
+                ))
+                {
+                    settingsChanged = true;
+                }
+
+                if (ImGui::SliderInt(
+                    "Max Depth",
+                    &maxDepth,
+                    1,
+                    16
+                ))
+                {
+                    settingsChanged = true;
+                }
+
+                if (settingsChanged)
+                {
+                    octree.SetSettings(
+                        static_cast<unsigned int>(maxObjects),
+                        static_cast<unsigned int>(maxDepth)
+                    );
+                }
+
+                ImGui::Spacing();
+
+                if (ImGui::Button("Rebuild Octree"))
+                {
+                    engine.scene->RebuildOctree();
+                }
+
+                ImGui::Spacing();
+                ImGui::Separator();
+
+                // OCTREE INFORMATION
+
+                ImGui::Text(
+                    "Status: %s",
+                    octree.IsCreated() ? "Created" : "Not Created"
+                );
+
+                ImGui::Text(
+                    "Objects: %u",
+                    octree.GetObjectCount()
+                );
+            }
         }
 
         ImGui::Separator();
