@@ -56,6 +56,12 @@ public:
     unsigned int GetMaxObjectsPerNode() const;
     unsigned int GetMaxDepth() const;
 
+    void Query(
+        const std::function<bool(const AABB&)>& intersectsBounds,
+        std::vector<GameObject*>& results
+    ) const;
+
+
 private:
     struct Node
     {
@@ -69,6 +75,12 @@ private:
 
         bool IsLeaf() const;
     };
+
+    void Query(
+        const Node& node,
+        const std::function<bool(const AABB&)>& intersectsBounds,
+        std::vector<GameObject*>& results
+    ) const;
 
     std::unique_ptr<Node> root;
 
@@ -127,4 +139,5 @@ private:
         const Node& node,
         const AABB& objectBounds
     );
+
 };

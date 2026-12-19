@@ -2476,3 +2476,174 @@ bool ResourceManager::ReimportAsset(
 
     return true;
 }
+
+
+bool ResourceManager::DeleteAsset(
+    const std::string& assetPath)
+{
+    namespace fs = std::filesystem;
+
+    // --------------------------------------------------------
+    // VALIDAR RUTA DEL ASSET
+    // --------------------------------------------------------
+
+    std::error_code error;
+
+    const fs::path absolutePath =
+        fs::absolute(assetPath, error).lexically_normal();
+
+    if (error || !IsInsideAssetsDirectory(
+        absolutePath.string(),
+        assetsRoot))
+    {
+        LOG("ERROR: Cannot delete asset outside Assets: %s",
+            assetPath.c_str());
+
+        return false;
+    }
+
+    // --------------------------------------------------------
+    // BUSCAR ASSET EN DATABASE
+    // --------------------------------------------------------
+
+    const AssetInfo* foundAsset =
+        assetDatabase.FindByPath(absolutePath.string());
+
+    if (foundAsset == nullptr)
+    {
+        LOG("ERROR: Asset not registered: %s",
+            absolutePath.string().c_str());
+
+        return false;
+    }
+
+    // Copiar los datos antes de modificar AssetDatabase.
+    const AssetInfo asset = *foundAsset;
+
+    if (asset.guid.empty() || asset.guid.size() < 2)
+    {
+        LOG("ERROR: Invalid asset GUID");
+
+        return false;
+    }
+
+    LOG("Deleting asset: %s | GUID: %s",
+        asset.path.c_str(),
+        asset.guid.c_str());
+
+    // --------------------------------------------------------
+    // DETERMINAR ARCHIVO BINARIO DE LIBRARY
+    // --------------------------------------------------------
+
+    const std::string folderName =
+        asset.guid.substr(0, 2);
+
+    fs::path libraryBinaryPath;
+
+    if (asset.assetType == "model" ||
+        asset.assetType == "primitive")
+    {
+        libraryBinaryPath =
+            libraryRoot / "Meshes" / folderName /
+            (asset.guid + ".meshbin");
+    }
+    else if (asset.assetType == "texture")
+    {
+        libraryBinaryPath =
+            libraryRoot / "Textures" / folderName /
+            (asset.guid + ".texturebin");
+    }
+
+    // --------------------------------------------------------
+    // ELIMINAR ARCHIVO ORIGINAL
+    // --------------------------------------------------------
+
+    error.clear();
+
+    const bool sourceRemoved =
+        fs::remove(absolutePath, error);
+
+    if (error || !sourceRemoved)
+    {
+        LOG("ERROR: Could not delete asset source: %s",
+            absolutePath.string().c_str());
+
+        return false;
+    }
+
+    // --------------------------------------------------------
+    // ELIMINAR META
+    // --------------------------------------------------------
+
+    fs::path metaPath = absolutePath;
+    metaPath += ".meta";
+
+    error.clear();
+
+    fs::remove(metaPath, error);
+
+    if (error)
+    {
+        LOG("WARNING: Could not delete asset meta: %s",
+            error.message().c_str());
+    }
+
+    // --------------------------------------------------------
+    // ELIMINAR BINARIO DE LIBRARY
+    // --------------------------------------------------------
+
+    if (!libraryBinaryPath.empty())
+    {
+        error.clear();
+
+        fs::remove(libraryBinaryPath, error);
+
+        if (error)
+        {
+            LOG("WARNING: Could not delete Library binary: %s",
+                error.message().c_str());
+        }
+        else
+        {
+            LOG("Library binary deleted: %s",
+                libraryBinaryPath.string().c_str());
+        }
+    }
+
+    // --------------------------------------------------------
+    // LIMPIAR REGISTRO DE MALLAS
+    // --------------------------------------------------------
+
+    if (asset.assetType == "model" ||
+        asset.assetType == "primitive")
+    {
+        meshRegistry.erase(asset.guid);
+    }
+
+    // --------------------------------------------------------
+    // LIMPIAR CACHES DE RENDER
+    // --------------------------------------------------------
+
+    if (Engine::GetInstance().render != nullptr)
+    {
+        Engine::GetInstance().render->InvalidateAssetPreview(
+            absolutePath.string(),
+            asset.guid
+        );
+    }
+
+    // --------------------------------------------------------
+    // ACTUALIZAR ASSET DATABASE
+    // --------------------------------------------------------
+
+    if (!assetDatabase.Refresh(assetsRoot.string()))
+    {
+        LOG("ERROR: Could not refresh AssetDatabase after deletion");
+        return false;
+    }
+
+    LOG("Asset deleted successfully: %s",
+        asset.path.c_str());
+
+    return true;
+}

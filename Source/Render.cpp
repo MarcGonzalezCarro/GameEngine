@@ -524,6 +524,12 @@ bool Render::Awake()
         return false;
     }
 
+    if (!CreateGameFramebuffer(1280, 720))
+    {
+        LOG("ERROR: Could not create Game framebuffer");
+        return false;
+    }
+
     return ret;
 }
 
@@ -1419,7 +1425,7 @@ bool Render::Update(float dt)
 // Renderizado del cubo
 // ============================================================
 
-// Called after each loop iteration
+
 bool Render::PostUpdate()
 {
     // ========================================================
@@ -1427,6 +1433,12 @@ bool Render::PostUpdate()
     // ========================================================
 
     auto& engine = Engine::GetInstance();
+
+#ifndef SUPERENGINE_GAME_MODE
+    static bool renderingGamePass = false;
+#else
+    const bool renderingGamePass = true;
+#endif
 
     if (engine.resourceManager == nullptr)
     {
@@ -1453,16 +1465,16 @@ bool Render::PostUpdate()
         );
     }
 
-    BindSceneFramebuffer();
-
     // ========================================================
-    // SELECCIONAR CÁMARA ACTIVA
+    // ESCENA Y FRAMEBUFFER
     // ========================================================
-
-    CameraComponent* activeCamera = nullptr;
-    std::vector<CameraComponent*> sceneCameras;
 
     auto scene = engine.scene;
+
+    if (renderingGamePass)
+        BindGameFramebuffer();
+    else
+        BindSceneFramebuffer();
 
     // ========================================================
     // OCTREE BAKE (SOLO AL ACTIVAR DEBUG DRAW)
@@ -1479,11 +1491,18 @@ bool Render::PostUpdate()
 
     wasDebugDrawOctree = debugDrawOctree;
 
-#ifdef SUPERENGINE_GAME_MODE
-    const bool useSceneCamera = true;
-#else
-    const bool useSceneCamera = engine.timeManager.IsPlaying();
-#endif
+    // ========================================================
+    // MODO DE RENDERIZADO
+    // ========================================================
+
+    const bool useSceneCamera = renderingGamePass;
+
+    // ========================================================
+    // BUSCAR CÁMARAS DE LA ESCENA
+    // ========================================================
+
+    CameraComponent* activeCamera = nullptr;
+    std::vector<CameraComponent*> sceneCameras;
 
     if (scene != nullptr)
     {
@@ -1508,10 +1527,14 @@ bool Render::PostUpdate()
 
                     sceneCameras.push_back(camera);
 
-                    if (activeCamera == nullptr)
+                    // Solo la cámara seleccionada es Main Camera.
+                    if (object.GetUID() == scene->GetMainCameraUID())
+                    {
                         activeCamera = camera;
+                    }
                 }
 
+                // Buscar también en los hijos.
                 for (const auto& child : object.GetChildren())
                 {
                     if (child)
@@ -1527,32 +1550,44 @@ bool Render::PostUpdate()
     }
 
     // ========================================================
+    // ACTUALIZAR ASPECT RATIO DE LAS CÁMARAS
+    // ========================================================
+
+    const int currentWidth = renderingGamePass
+        ? gameWidth
+        : sceneWidth;
+
+    const int currentHeight = renderingGamePass
+        ? gameHeight
+        : sceneHeight;
+
+    const float aspectRatio =
+        static_cast<float>(currentWidth) /
+        static_cast<float>((std::max)(currentHeight, 1));
+
+    for (CameraComponent* camera : sceneCameras)
+    {
+        if (camera)
+            camera->SetAspectRatio(aspectRatio);
+    }
+
+    // ========================================================
     // OBTENER VIEW Y PROJECTION
     // ========================================================
 
-
     glm::mat4 view(1.0f);
     glm::mat4 projection(1.0f);
-
-    const float aspectRatio =
-        static_cast<float>(sceneWidth) /
-        static_cast<float>((std::max)(sceneHeight, 1));
-
-    bool frustumCullingEnabled = false;
 
     const bool useSceneCameraForRendering =
         useSceneCamera && activeCamera != nullptr;
 
     if (useSceneCameraForRendering)
     {
-        // Cámara del juego.
+        // Cámara principal de la escena.
         view = activeCamera->GetViewMatrix();
         projection = activeCamera->GetProjectionMatrix();
-
-        frustumCullingEnabled =
-            activeCamera->IsFrustumCullingEnabled();
     }
-    else if (sceneCamera != nullptr)
+    else if (!renderingGamePass && sceneCamera != nullptr)
     {
         // Cámara externa asignada al Render.
         view = sceneCamera->GetViewMatrix();
@@ -1561,7 +1596,6 @@ bool Render::PostUpdate()
     else if (!useSceneCamera)
     {
         // Cámara del editor.
-        // No necesitamos ningún CameraComponent en la escena.
         engine.editorCamera.SetAspectRatio(
             static_cast<float>(sceneWidth),
             static_cast<float>(sceneHeight)
@@ -1570,82 +1604,102 @@ bool Render::PostUpdate()
         view = engine.editorCamera.GetViewMatrix();
         projection = engine.editorCamera.GetProjectionMatrix();
     }
-    else if (activeCamera != nullptr)
-    {
-        // Fallback en ejecución.
-        activeCamera->SetAspectRatio(aspectRatio);
-
-        view = activeCamera->GetViewMatrix();
-        projection = activeCamera->GetProjectionMatrix();
-    }
     else
     {
-        LOG("WARNING: No active camera available");
+        const std::string warningText =
+            "No active camera available";
+
+        bool warningAlreadyLogged = false;
+
+        const auto& messages = Logger::GetMessages();
+
+        for (const std::string& message : messages)
+        {
+            if (message.find(warningText) != std::string::npos)
+            {
+                warningAlreadyLogged = true;
+                break;
+            }
+        }
+
+        if (!warningAlreadyLogged)
+        {
+            LOG("WARNING: No active camera available");
+        }
+
+        if (renderingGamePass)
+            UnbindGameFramebuffer();
+        else
+            UnbindSceneFramebuffer();
+
         return true;
     }
 
-    // Actualizar el aspect ratio de todas las cámaras.
-    for (CameraComponent* camera : sceneCameras)
-    {
-        camera->SetAspectRatio(aspectRatio);
-    }
+    // ========================================================
+    // FRUSTUMS DE CULLING Y DEBUG
+    // ========================================================
 
-    BindSceneFramebuffer();
-
-    // Frustum de renderizado: solo se utiliza para descartar
-    // objetos cuando estamos usando la cámara de escena.
-    Frustum renderFrustum;
-
-    if (frustumCullingEnabled)
-        renderFrustum = ExtractFrustum(projection * view);
-
+    std::vector<Frustum> cullingFrustums;
     std::vector<Frustum> debugFrustums;
 
-    bool showAABBs = false;
+    for (CameraComponent* camera : sceneCameras)
+    {
+        if (camera == nullptr)
+            continue;
 
-    // Las visualizaciones de depuración solo existen en edición.
-    if (!useSceneCamera)
+        const Frustum frustum = ExtractFrustum(
+            camera->GetProjectionMatrix() *
+            camera->GetViewMatrix()
+        );
+
+        // Culling acumulativo: basta con estar dentro
+        // de uno de los frustums habilitados.
+        if (camera->IsFrustumCullingEnabled())
+        {
+            cullingFrustums.push_back(frustum);
+        }
+
+        // Las AABBs se colorean solo respecto a Main Camera.
+        if (camera == activeCamera)
+        {
+            debugFrustums.push_back(frustum);
+        }
+    }
+
+    // ----------------------------------------------------
+     // VISUALIZACIÓN DE LOS VOLÚMENES DE TODAS LAS CÁMARAS
+     // SOLO EN SCENE VIEW
+     // ----------------------------------------------------
+
+    if (!renderingGamePass)
     {
         for (CameraComponent* camera : sceneCameras)
         {
             if (camera == nullptr)
                 continue;
 
-            debugFrustums.push_back(
-                ExtractFrustum(
-                    camera->GetProjectionMatrix() *
-                    camera->GetViewMatrix()
-                )
+            DrawFrustum(
+                *camera,
+                aspectRatio,
+                projection * view
             );
-
-            if (camera->GetShowAABBs())
-                showAABBs = true;
         }
     }
-
 
     // ========================================================
     // GRID
     // ========================================================
 
-    DrawGrid(view, projection);
-
-    if (activeCamera != nullptr &&
-        activeCamera->GetShowFrustum())
+    if (!renderingGamePass)
     {
-        const glm::mat4 cameraView =
-            activeCamera->GetViewMatrix();
-
-        const glm::mat4 cameraProjection =
-            activeCamera->GetProjectionMatrix();
-
+        DrawGrid(view, projection);
     }
+
     // ========================================================
     // SHADER DEL MODELO
     // ========================================================
 
     glUseProgram(shaderProgram);
-
 
     const GLint mvpLoc =
         glGetUniformLocation(shaderProgram, "mvp");
@@ -1668,10 +1722,58 @@ bool Render::PostUpdate()
     // ESCENA
     // ========================================================
 
-    if (scene)
+    if (scene != nullptr)
     {
         std::vector<const AABB*> debugAABBs;
-        // Lambda recursiva para dibujar cada GameObject
+
+        // ----------------------------------------------------
+        // COMPROBAR SI UNA AABB INTERSECTA ALGÚN FRUSTUM
+        // ----------------------------------------------------
+
+        auto intersectsAnyFrustum = [&](const AABB& bounds)
+            {
+                if (!bounds.valid)
+                    return false;
+
+                for (const Frustum& frustum : cullingFrustums)
+                {
+                    if (!IsAABBOutsideFrustum(bounds, frustum))
+                        return true;
+                }
+
+                return false;
+            };
+
+        // ----------------------------------------------------
+        // PREPARAR CULLING MEDIANTE OCTREE
+        // ----------------------------------------------------
+
+        std::unordered_set<GameObject*> octreeVisibleObjects;
+
+        const bool useOctreeCulling =
+            !cullingFrustums.empty() &&
+            scene->GetOctree().IsCreated();
+
+        if (useOctreeCulling)
+        {
+            std::vector<GameObject*> visibleObjects;
+
+            scene->GetOctree().Query(
+                intersectsAnyFrustum,
+                visibleObjects
+            );
+
+            for (GameObject* object : visibleObjects)
+            {
+                if (object != nullptr)
+                    octreeVisibleObjects.insert(object);
+            }
+        }
+
+        // ----------------------------------------------------
+        // LAMBDA RECURSIVA PARA DIBUJAR GAMEOBJECTS
+        // ----------------------------------------------------
+
         std::function<void(GameObject&)> DrawGameObject;
 
         DrawGameObject = [&](GameObject& object)
@@ -1689,32 +1791,52 @@ bool Render::PostUpdate()
                 {
                     debugAABBs.push_back(&object.GetWorldAABB());
                 }
-                // ------------------------------------------------
-                // FRUSTUM CULLING
-                // ------------------------------------------------
-
-                if (frustumCullingEnabled &&
-                    IsAABBOutsideFrustum(object.GetWorldAABB(), renderFrustum))
-                {
-                    return;
-                }
 
                 // ------------------------------------------------
-                // Obtener Transform
+                // OBTENER COMPONENTES
                 // ------------------------------------------------
 
                 Component* transformComponent =
                     object.GetComponent(ComponentType::Transform);
 
-                // ------------------------------------------------
-                // Obtener MeshRenderer
-                // ------------------------------------------------
-
                 Component* rendererComponent =
                     object.GetComponent(ComponentType::MeshRenderer);
 
-                
-                if (transformComponent != nullptr &&
+                // ------------------------------------------------
+                // DETERMINAR SI DEBEMOS DIBUJAR ESTE OBJETO
+                // ------------------------------------------------
+
+                bool shouldDrawObject = true;
+
+                if (!cullingFrustums.empty() &&
+                    rendererComponent != nullptr)
+                {
+                    const AABB& bounds = object.GetOwnWorldAABB();
+
+                    if (bounds.valid)
+                    {
+                        if (object.IsStatic() && useOctreeCulling)
+                        {
+                            // Los objetos estáticos utilizan el Octree.
+                            shouldDrawObject =
+                                octreeVisibleObjects.find(&object) !=
+                                octreeVisibleObjects.end();
+                        }
+                        else
+                        {
+                            // Los objetos dinámicos utilizan comprobación directa.
+                            shouldDrawObject =
+                                intersectsAnyFrustum(bounds);
+                        }
+                    }
+                }
+
+                // ------------------------------------------------
+                // DIBUJAR MESH
+                // ------------------------------------------------
+
+                if (shouldDrawObject &&
+                    transformComponent != nullptr &&
                     rendererComponent != nullptr)
                 {
                     auto* transform =
@@ -1756,9 +1878,9 @@ bool Render::PostUpdate()
                             glm::value_ptr(model)
                         );
 
-                        // --------------------------------------------------------
-                        // MATERIAL: OVERRIDE MANUAL O TEXTURA ORIGINAL DEL FBX
-                        // --------------------------------------------------------
+                        // ----------------------------------------
+                        // MATERIAL
+                        // ----------------------------------------
 
                         GLuint textureID = gpuMesh.textureID;
 
@@ -1793,6 +1915,10 @@ bool Render::PostUpdate()
 
                         DrawMesh(gpuMesh);
 
+                        // ----------------------------------------
+                        // DEBUG DE NORMALES
+                        // ----------------------------------------
+
                         if (meshRenderer->GetShowFaceNormals())
                         {
                             DrawNormals(
@@ -1818,10 +1944,13 @@ bool Render::PostUpdate()
                 // ------------------------------------------------
                 // DIBUJAR HIJOS
                 // ------------------------------------------------
+                // No depende de shouldDrawObject: los hijos pueden
+                // seguir siendo visibles aunque el padre no lo sea.
 
                 for (const auto& child : object.GetChildren())
                 {
-                    DrawGameObject(*child);
+                    if (child)
+                        DrawGameObject(*child);
                 }
             };
 
@@ -1831,7 +1960,8 @@ bool Render::PostUpdate()
 
         for (const auto& object : scene->GetRootObjects())
         {
-            DrawGameObject(*object);
+            if (object)
+                DrawGameObject(*object);
         }
 
         // ========================================================
@@ -1840,7 +1970,6 @@ bool Render::PostUpdate()
 
         if (!useSceneCamera)
         {
-            // Dibujar los elementos de debug por encima de la geometría.
             const GLboolean depthTestEnabled =
                 glIsEnabled(GL_DEPTH_TEST);
 
@@ -1852,20 +1981,20 @@ bool Render::PostUpdate()
 
             for (const AABB* bounds : debugAABBs)
             {
-                bool insideAnyFrustum = false;
+                bool insideMainCameraFrustum = false;
 
                 for (const Frustum& frustum : debugFrustums)
                 {
                     if (!IsAABBOutsideFrustum(*bounds, frustum))
                     {
-                        insideAnyFrustum = true;
+                        insideMainCameraFrustum = true;
                         break;
                     }
                 }
 
                 const glm::vec4 color = debugFrustums.empty()
                     ? glm::vec4(1.0f, 0.8f, 0.2f, 1.0f)
-                    : insideAnyFrustum
+                    : insideMainCameraFrustum
                     ? glm::vec4(0.15f, 1.0f, 0.25f, 1.0f)
                     : glm::vec4(1.0f, 0.15f, 0.15f, 1.0f);
 
@@ -1881,7 +2010,6 @@ bool Render::PostUpdate()
             // ----------------------------------------------------
 
             if (debugDrawOctree &&
-                scene != nullptr &&
                 scene->GetOctree().IsCreated())
             {
                 std::vector<AABB> octreeBounds;
@@ -1906,30 +2034,27 @@ bool Render::PostUpdate()
             }
 
             // ----------------------------------------------------
-            // FRUSTUMS DE TODAS LAS CÁMARAS
+            // FRUSTUMS DE LAS CÁMARAS
             // ----------------------------------------------------
 
-            for (CameraComponent* camera : sceneCameras)
+            if (!renderingGamePass)
             {
-                if (camera == nullptr)
-                    continue;
+                for (CameraComponent* camera : sceneCameras)
+                {
+                    if (camera == nullptr)
+                        continue;
 
-                const glm::mat4 cameraView =
-                    camera->GetViewMatrix();
-
-                const glm::mat4 cameraProjection =
-                    camera->GetProjectionMatrix();
-
-                DrawFrustum(
-                    *activeCamera,
-                    aspectRatio,
-                    projection* view
-                );
+                    DrawFrustum(
+                        *camera,
+                        aspectRatio,
+                        projection * view
+                    );
+                }
             }
 
-            // ====================================================
+            // ----------------------------------------------------
             // SELECTION OUTLINE
-            // ====================================================
+            // ----------------------------------------------------
 
             if (selectedObject != nullptr)
             {
@@ -1979,10 +2104,33 @@ bool Render::PostUpdate()
 
 #endif
 
-    UnbindSceneFramebuffer();
+    if (renderingGamePass)
+        UnbindGameFramebuffer();
+    else
+        UnbindSceneFramebuffer();
+
+#ifndef SUPERENGINE_GAME_MODE
+
+    // Después de renderizar Scene, renderizar también Game.
+    if (!renderingGamePass)
+    {
+        renderingGamePass = true;
+
+        const bool gamePassResult = PostUpdate();
+
+        renderingGamePass = false;
+
+        if (!gamePassResult)
+            return false;
+    }
+
+#endif
+
+    return true;
 
     return true;
 }
+
 
 
 // ============================================================
@@ -2085,6 +2233,7 @@ bool Render::CleanUp()
     // MODEL PREVIEW CLEANUP
     // --------------------------------------------------------
 
+    ClearModelThumbnails();
     ClearModelPreview();
 
     ClearImportSettingsTexturePreview();
@@ -2195,6 +2344,24 @@ bool Render::CleanUp()
     {
         glDeleteFramebuffers(1, &sceneFBO);
         sceneFBO = 0;
+    }
+
+    if (gameDepthRBO != 0)
+    {
+        glDeleteRenderbuffers(1, &gameDepthRBO);
+        gameDepthRBO = 0;
+    }
+
+    if (gameTexture != 0)
+    {
+        glDeleteTextures(1, &gameTexture);
+        gameTexture = 0;
+    }
+
+    if (gameFBO != 0)
+    {
+        glDeleteFramebuffers(1, &gameFBO);
+        gameFBO = 0;
     }
 
     if (normalShaderProgram != 0)
@@ -2487,6 +2654,81 @@ bool Render::CreateSceneFramebuffer(int width, int height)
     return true;
 }
 
+bool Render::CreateGameFramebuffer(int width, int height)
+{
+    width = std::max(width, 1);
+    height = std::max(height, 1);
+
+    gameWidth = width;
+    gameHeight = height;
+
+    glGenFramebuffers(1, &gameFBO);
+    glBindFramebuffer(GL_FRAMEBUFFER, gameFBO);
+
+    // Color texture
+    glGenTextures(1, &gameTexture);
+    glBindTexture(GL_TEXTURE_2D, gameTexture);
+
+    glTexImage2D(
+        GL_TEXTURE_2D,
+        0,
+        GL_RGBA8,
+        width,
+        height,
+        0,
+        GL_RGBA,
+        GL_UNSIGNED_BYTE,
+        nullptr
+    );
+
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+    glFramebufferTexture2D(
+        GL_FRAMEBUFFER,
+        GL_COLOR_ATTACHMENT0,
+        GL_TEXTURE_2D,
+        gameTexture,
+        0
+    );
+
+    // Depth + stencil
+    glGenRenderbuffers(1, &gameDepthRBO);
+    glBindRenderbuffer(GL_RENDERBUFFER, gameDepthRBO);
+
+    glRenderbufferStorage(
+        GL_RENDERBUFFER,
+        GL_DEPTH24_STENCIL8,
+        width,
+        height
+    );
+
+    glFramebufferRenderbuffer(
+        GL_FRAMEBUFFER,
+        GL_DEPTH_STENCIL_ATTACHMENT,
+        GL_RENDERBUFFER,
+        gameDepthRBO
+    );
+
+    const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glBindRenderbuffer(GL_RENDERBUFFER, 0);
+
+    if (status != GL_FRAMEBUFFER_COMPLETE)
+    {
+        LOG("Game framebuffer is incomplete: %u", status);
+        return false;
+    }
+
+    LOG("Game framebuffer created: %dx%d", width, height);
+
+    return true;
+}
+
 void Render::ResizeSceneFramebuffer(int width, int height)
 {
     width = std::max(width, 1);
@@ -2525,6 +2767,80 @@ void Render::ResizeSceneFramebuffer(int width, int height)
 
     glBindTexture(GL_TEXTURE_2D, 0);
     glBindRenderbuffer(GL_RENDERBUFFER, 0);
+}
+
+void Render::ResizeGameFramebuffer(int width, int height)
+{
+    width = std::max(width, 1);
+    height = std::max(height, 1);
+
+    if (width == gameWidth && height == gameHeight)
+        return;
+
+    gameWidth = width;
+    gameHeight = height;
+
+    glBindTexture(GL_TEXTURE_2D, gameTexture);
+
+    glTexImage2D(
+        GL_TEXTURE_2D,
+        0,
+        GL_RGBA8,
+        width,
+        height,
+        0,
+        GL_RGBA,
+        GL_UNSIGNED_BYTE,
+        nullptr
+    );
+
+    glBindRenderbuffer(GL_RENDERBUFFER, gameDepthRBO);
+
+    glRenderbufferStorage(
+        GL_RENDERBUFFER,
+        GL_DEPTH24_STENCIL8,
+        width,
+        height
+    );
+
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glBindRenderbuffer(GL_RENDERBUFFER, 0);
+}
+
+void Render::SetGameViewportSize(int width, int height)
+{
+    ResizeGameFramebuffer(width, height);
+}
+
+void Render::BindGameFramebuffer()
+{
+    glBindFramebuffer(GL_FRAMEBUFFER, gameFBO);
+
+    glViewport(0, 0, gameWidth, gameHeight);
+
+    glClearColor(0.08f, 0.08f, 0.08f, 1.0f);
+
+    glClear(
+        GL_COLOR_BUFFER_BIT |
+        GL_DEPTH_BUFFER_BIT |
+        GL_STENCIL_BUFFER_BIT
+    );
+}
+
+void Render::UnbindGameFramebuffer()
+{
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+    int width = 1;
+    int height = 1;
+
+    SDL_GetWindowSizeInPixels(
+        Engine::GetInstance().window->GetWindow(),
+        &width,
+        &height
+    );
+
+    glViewport(0, 0, width, height);
 }
 
 void Render::SetSceneViewportSize(int width, int height)
@@ -3538,6 +3854,56 @@ void Render::InvalidateTexture(
 }
 
 
+void Render::InvalidateAssetPreview(
+    const std::string& assetPath,
+    const std::string& assetGUID)
+{
+    // --------------------------------------------------------
+    // ELIMINAR TEXTURA DE PREVIEW
+    // --------------------------------------------------------
+
+    auto textureIt = textureOverrides.find(assetPath);
+
+    if (textureIt != textureOverrides.end())
+    {
+        if (textureIt->second.textureID != 0)
+        {
+            glDeleteTextures(
+                1,
+                &textureIt->second.textureID
+            );
+        }
+
+        textureOverrides.erase(textureIt);
+    }
+
+    // --------------------------------------------------------
+    // ELIMINAR TEXTURA CARGADA DESDE LIBRARY
+    // --------------------------------------------------------
+
+    InvalidateTexture(assetGUID);
+
+    // --------------------------------------------------------
+    // ELIMINAR MINIATURA 3D DEL MODELO
+    // --------------------------------------------------------
+
+    auto thumbnailIt = modelThumbnails.find(assetGUID);
+
+    if (thumbnailIt != modelThumbnails.end())
+    {
+        if (thumbnailIt->second != 0)
+        {
+            glDeleteTextures(
+                1,
+                &thumbnailIt->second
+            );
+        }
+
+        modelThumbnails.erase(thumbnailIt);
+    }
+}
+
+
 // ============================================================
 // CLEAR MODEL PREVIEW
 // ============================================================
@@ -3553,6 +3919,132 @@ void Render::ClearModelPreview()
     previewRadius = 1.0f;
 }
 
+// ============================================================
+// GET MODEL THUMBNAIL
+// ============================================================
+
+GLuint Render::GetModelThumbnail(
+    const std::string& guid) const
+{
+    auto it = modelThumbnails.find(guid);
+
+    if (it == modelThumbnails.end())
+        return 0;
+
+    return it->second;
+}
+
+
+// ============================================================
+// CREATE MODEL THUMBNAIL
+// ============================================================
+
+
+GLuint Render::CreateModelThumbnail(
+    const std::string& guid,
+    int width,
+    int height)
+{
+    if (guid.empty())
+        return 0;
+
+    auto it = modelThumbnails.find(guid);
+
+    if (it != modelThumbnails.end())
+        return it->second;
+
+    // Renderizar el modelo en el framebuffer de preview.
+    if (RenderModelPreview(width, height) == 0)
+        return 0;
+
+    GLuint thumbnailTexture = 0;
+
+    glGenTextures(1, &thumbnailTexture);
+    glBindTexture(GL_TEXTURE_2D, thumbnailTexture);
+
+    glTexParameteri(
+        GL_TEXTURE_2D,
+        GL_TEXTURE_MIN_FILTER,
+        GL_LINEAR
+    );
+
+    glTexParameteri(
+        GL_TEXTURE_2D,
+        GL_TEXTURE_MAG_FILTER,
+        GL_LINEAR
+    );
+
+    glTexParameteri(
+        GL_TEXTURE_2D,
+        GL_TEXTURE_WRAP_S,
+        GL_CLAMP_TO_EDGE
+    );
+
+    glTexParameteri(
+        GL_TEXTURE_2D,
+        GL_TEXTURE_WRAP_T,
+        GL_CLAMP_TO_EDGE
+    );
+
+    // IMPORTANTE:
+    // Reservar almacenamiento para la textura destino.
+    glTexImage2D(
+        GL_TEXTURE_2D,
+        0,
+        GL_RGBA8,
+        width,
+        height,
+        0,
+        GL_RGBA,
+        GL_UNSIGNED_BYTE,
+        nullptr
+    );
+
+    // Copiar el framebuffer a la textura independiente.
+    glCopyImageSubData(
+        previewColorTexture,
+        GL_TEXTURE_2D,
+        0,
+        0, 0, 0,
+
+        thumbnailTexture,
+        GL_TEXTURE_2D,
+        0,
+        0, 0, 0,
+
+        width,
+        height,
+        1
+    );
+
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    modelThumbnails[guid] = thumbnailTexture;
+
+    return thumbnailTexture;
+}
+
+
+
+// ============================================================
+// CLEAR MODEL THUMBNAILS
+// ============================================================
+
+void Render::ClearModelThumbnails()
+{
+    for (auto& pair : modelThumbnails)
+    {
+        if (pair.second != 0)
+        {
+            glDeleteTextures(
+                1,
+                &pair.second
+            );
+        }
+    }
+
+    modelThumbnails.clear();
+}
 
 // ============================================================
 // SET MODEL PREVIEW MESHES

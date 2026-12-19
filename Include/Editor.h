@@ -61,6 +61,7 @@ private:
     void DrawInspector();
     void DrawConsole();
     void DrawSceneWindow();
+    void DrawGameWindow();
     void DrawMainMenu();
     void DrawDockspace();
     void DrawConfiguration();
@@ -82,6 +83,7 @@ private:
     std::vector<std::string> consoleLogs;
 
     bool showScene = true;
+    bool showGame = true;
     bool showHierarchy = true;
     bool showInspector = true;
     bool showConsole = true;

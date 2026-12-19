@@ -15,77 +15,67 @@ Window::~Window()
 }
 
 // Called before render is available
+
 bool Window::Awake()
 {
-	LOG("Init SDL window & surface");
-	bool ret = true;
+    LOG("Init SDL window & surface");
 
-	if (SDL_Init(SDL_INIT_VIDEO) != true)
-	{
-		LOG("SDL_VIDEO could not initialize! SDL_Error: %s\n", SDL_GetError());
-		ret = false;
-	}
-	else
-	{
-		SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
-		SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-		SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
-		SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
-		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);//Use 4
-		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 6);//Use 6
+    if (SDL_Init(SDL_INIT_VIDEO) != true)
+    {
+        LOG("SDL_VIDEO could not initialize! SDL_Error: %s", SDL_GetError());
+        return false;
+    }
 
-		// Create window
-		Uint32 flags = 0;
-		bool fullscreen = false;
-		bool borderless = false;
-		bool resizable = false;
-		bool fullscreen_window = false;
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+    SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 6);
 
-		// TODO Get the values from the config file
-		width = 1280;
-		height = 720;
-		scale = 1;
+    // Window configuration
+    width = 1280;
+    height = 720;
+    scale = 1;
 
-		if (fullscreen == true)        flags |= SDL_WINDOW_FULLSCREEN;
-		if (borderless == true)        flags |= SDL_WINDOW_BORDERLESS;
-		if (resizable == true)         flags |= SDL_WINDOW_RESIZABLE;
+    // Keep the window resizable when running in windowed mode.
+    Uint32 flags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE;
 
-		// SDL3: SDL_CreateWindow(title, w, h, flags). Set position separately.
-		window = SDL_CreateWindow("Motor test", width, height, SDL_WINDOW_OPENGL);
+    window = SDL_CreateWindow(
+        "Super Engine",
+        width,
+        height,
+        flags
+    );
 
-		if (window == nullptr)
-		{
-			LOG("Window could not be created! SDL_Error: %s\n", SDL_GetError());
-			ret = false;
-		}
-		else
-		{
-			context = SDL_GL_CreateContext(window);
+    if (window == nullptr)
+    {
+        LOG("Window could not be created! SDL_Error: %s", SDL_GetError());
+        return false;
+    }
 
-			if (context == nullptr) {
-				LOG("OpenGL context could not be created! SDL_Error: %s\n", SDL_GetError());
-				ret = false;
-			}
-			else {
+    context = SDL_GL_CreateContext(window);
 
-				SDL_GL_MakeCurrent(window, context);
+    if (context == nullptr)
+    {
+        LOG("OpenGL context could not be created! SDL_Error: %s", SDL_GetError());
+        return false;
+    }
 
-				SDL_GL_SetSwapInterval(1); 
+    SDL_GL_MakeCurrent(window, context);
+    SDL_GL_SetSwapInterval(1);
 
-				if (fullscreen_window == true)
-				{
-					SDL_SetWindowFullscreenMode(window, nullptr); // use desktop resolution
-					SDL_SetWindowFullscreen(window, true);
-				}
+    SDL_SetWindowPosition(
+        window,
+        SDL_WINDOWPOS_CENTERED,
+        SDL_WINDOWPOS_CENTERED
+    );
 
-				SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
-				SDL_ShowWindow(window);
-			}
-		}
-	}
+    SDL_ShowWindow(window);
 
-	return ret;
+    return true;
 }
+
 
 // Called before quitting
 bool Window::CleanUp()

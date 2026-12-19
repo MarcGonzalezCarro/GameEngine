@@ -17,6 +17,12 @@
 class Camera;
 class CameraComponent;
 
+struct SceneCameraEntry
+{
+    GameObject* object = nullptr;
+    CameraComponent* camera = nullptr;
+};
+
 // ============================================================
 // MESH GPU
 // ============================================================
@@ -82,6 +88,13 @@ public:
 
     void SetSceneViewportSize(int width, int height);
 
+    GLuint GetGameTexture() const
+    {
+        return gameTexture;
+    }
+
+    void SetGameViewportSize(int width, int height);
+
     GLuint GetTexturePreview(const std::string& path);
     // ========================================================
     // MESH
@@ -99,6 +112,11 @@ public:
     );
 
     void InvalidateTexture(const std::string& textureGUID);
+
+    void InvalidateAssetPreview(
+        const std::string& assetPath,
+        const std::string& assetGUID
+    );
 
     GLuint GetCheckerboardTexture() const
     {
@@ -169,6 +187,22 @@ public:
     GLuint GetImportSettingsTexturePreview() const;
 
     void ClearImportSettingsTexturePreview();
+
+    bool showAABBs = false;
+
+    // ========================================================
+    // MODEL THUMBNAILS
+    // ========================================================
+
+    GLuint GetModelThumbnail(const std::string& guid) const;
+
+    GLuint CreateModelThumbnail(
+        const std::string& guid,
+        int width,
+        int height
+    );
+
+    void ClearModelThumbnails();
 private:
 
     GLuint gridVAO = 0;
@@ -218,6 +252,22 @@ private:
     void ResizeSceneFramebuffer(int width, int height);
     void BindSceneFramebuffer();
     void UnbindSceneFramebuffer();
+
+    // ========================================================
+    // GAME VIEWPORT FRAMEBUFFER
+    // ========================================================
+
+    GLuint gameFBO = 0;
+    GLuint gameTexture = 0;
+    GLuint gameDepthRBO = 0;
+
+    int gameWidth = 1280;
+    int gameHeight = 720;
+
+    bool CreateGameFramebuffer(int width, int height);
+    void ResizeGameFramebuffer(int width, int height);
+    void BindGameFramebuffer();
+    void UnbindGameFramebuffer();
 
     // ========================================================
     // TEXTURAS ASIGNADAS MANUALMENTE
@@ -298,4 +348,6 @@ private:
     glm::vec3 previewCenter = glm::vec3(0.0f);
     float previewRadius = 1.0f;
     GLuint importSettingsTexturePreview = 0;
+
+    std::unordered_map<std::string, GLuint> modelThumbnails;
 };

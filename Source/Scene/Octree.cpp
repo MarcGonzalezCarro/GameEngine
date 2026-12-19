@@ -528,3 +528,45 @@ unsigned int Octree::GetMaxDepth() const
 {
     return maxDepth;
 }
+
+void Octree::Query(
+    const std::function<bool(const AABB&)>& intersectsBounds,
+    std::vector<GameObject*>& results
+) const
+{
+    if (!root || !intersectsBounds)
+        return;
+
+    Query(*root, intersectsBounds, results);
+}
+
+void Octree::Query(
+    const Node& node,
+    const std::function<bool(const AABB&)>& intersectsBounds,
+    std::vector<GameObject*>& results
+) const
+{
+    // Si el nodo no intersecta ningún frustum,
+    // descartamos todo su contenido.
+    if (!intersectsBounds(node.bounds))
+        return;
+
+    // Comprobar los objetos almacenados en este nodo.
+    for (GameObject* object : node.objects)
+    {
+        if (object == nullptr)
+            continue;
+
+        const AABB& bounds = object->GetOwnWorldAABB();
+
+        if (bounds.valid && intersectsBounds(bounds))
+            results.push_back(object);
+    }
+
+    // Comprobar los nodos hijos.
+    for (const auto& child : node.children)
+    {
+        if (child)
+            Query(*child, intersectsBounds, results);
+    }
+}

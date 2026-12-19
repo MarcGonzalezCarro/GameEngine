@@ -104,6 +104,7 @@ void Scene::Clear()
     );
 
     octree.Clear();
+    mainCameraUID.clear();
 }
 
 // ============================================================
@@ -414,6 +415,8 @@ nlohmann::json Scene::Serialize() const
             data["RootObjects"].push_back(object->Serialize());
     }
 
+    data["MainCameraUID"] = mainCameraUID;
+
     return data;
 }
 
@@ -496,11 +499,18 @@ bool Scene::Deserialize(const nlohmann::json& data)
         }
     }
 
+    const std::string loadedMainCameraUID = data.value(
+        "MainCameraUID",
+        std::string()
+    );
+
     // --------------------------------------------------------
     // REEMPLAZAR ESCENA ACTUAL
     // --------------------------------------------------------
 
     rootObjects = std::move(loadedObjects);
+    mainCameraUID = loadedMainCameraUID;
+    octree.Clear();
 
     LOG("Scene deserialized successfully: %d root objects",
         static_cast<int>(rootObjects.size()));
@@ -796,4 +806,14 @@ const Octree& Scene::GetOctree() const
 Octree& Scene::GetOctree()
 {
     return octree;
+}
+
+void Scene::SetMainCameraUID(const std::string& uid)
+{
+    mainCameraUID = uid;
+}
+
+const std::string& Scene::GetMainCameraUID() const
+{
+    return mainCameraUID;
 }

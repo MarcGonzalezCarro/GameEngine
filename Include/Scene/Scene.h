@@ -66,6 +66,9 @@ public:
     void RebuildOctree();
     const Octree& GetOctree() const;
     Octree& GetOctree();
+
+    void SetMainCameraUID(const std::string& uid);
+    const std::string& GetMainCameraUID() const;
 private:
 
     // Objetos raíz de la escena
@@ -88,4 +91,8 @@ private:
         GameObject* object,
         std::vector<GameObject*>& objects
     ) const;
+
+    std::string mainCameraUID;
+   
+
 };

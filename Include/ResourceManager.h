@@ -143,6 +143,7 @@ public:
     }
 
     bool ReimportAsset(const std::string& assetPath);
+    bool DeleteAsset(const std::string& assetPath);
 private:
 
     // --------------------------------------------------------

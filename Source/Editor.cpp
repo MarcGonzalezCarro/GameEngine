@@ -1238,6 +1238,9 @@ bool Editor::PostUpdate()
     if (showScene)
         DrawSceneWindow();
 
+    if (showGame)
+        DrawGameWindow();
+
     if (showHierarchy)
         DrawHierarchy();
 
@@ -1474,6 +1477,7 @@ void Editor::DrawMainMenu()
         if (ImGui::BeginMenu("View"))
         {
             ImGui::MenuItem("Scene", nullptr, &showScene);
+            ImGui::MenuItem("Game", nullptr, &showGame);
             ImGui::MenuItem("Hierarchy", nullptr, &showHierarchy);
             ImGui::MenuItem("Inspector", nullptr, &showInspector);
             ImGui::MenuItem("Project", nullptr, &showProject);
@@ -2044,68 +2048,11 @@ void Editor::DrawSceneWindow()
                     const float ndcX = normalizedX * 2.0f - 1.0f;
                     const float ndcY = 1.0f - normalizedY * 2.0f;
 
-                    glm::mat4 view;
-                    glm::mat4 projection;
-                    glm::vec3 cameraPosition;
-
-                    CameraComponent* activeCamera = nullptr;
-
-                    // Render.cpp utiliza la primera cámara activa
-                    // cuando estamos en Play Mode.
-                    std::function<void(GameObject&)> findCamera;
-
-                    findCamera = [&](GameObject& object)
-                        {
-                            if (!object.IsActive() || activeCamera != nullptr)
-                                return;
-
-                            for (const auto& component : object.GetComponents())
-                            {
-                                if (component &&
-                                    component->GetType() == ComponentType::Camera &&
-                                    component->IsActive())
-                                {
-                                    activeCamera =
-                                        static_cast<CameraComponent*>(component.get());
-
-                                    break;
-                                }
-                            }
-
-                            for (const auto& child : object.GetChildren())
-                            {
-                                if (child && activeCamera == nullptr)
-                                    findCamera(*child);
-                            }
-                        };
-
+                    // El picking utiliza siempre la cámara del editor.
                     const auto& roots = engine.scene->GetRootObjects();
-
-                    for (const auto& root : roots)
-                    {
-                        if (root && activeCamera == nullptr)
-                            findCamera(*root);
-                    }
-
-#ifdef SUPERENGINE_GAME_MODE
-                    const bool useSceneCamera = true;
-#else
-                    const bool useSceneCamera =
-                        engine.timeManager.IsPlaying();
-#endif
-
-                    if (useSceneCamera && activeCamera != nullptr)
-                    {
-                        view = activeCamera->GetViewMatrix();
-                        projection = activeCamera->GetProjectionMatrix();
-                        cameraPosition = activeCamera->GetWorldPosition();
-                    }
-                    else
-                    {
-                        view = engine.editorCamera.GetViewMatrix();
-                        projection = engine.editorCamera.GetProjectionMatrix();
-                        cameraPosition = engine.editorCamera.position;
-                    }
+                    glm::mat4 view = engine.editorCamera.GetViewMatrix();
+                    glm::mat4 projection = engine.editorCamera.GetProjectionMatrix();
+                    glm::vec3 cameraPosition = engine.editorCamera.position;
 
                     PickingRay ray;
 
@@ -2153,7 +2100,49 @@ void Editor::DrawSceneWindow()
     ImGui::End();
 }
 
+void Editor::DrawGameWindow()
+{
+    ImGui::Begin("Game");
 
+    ImVec2 available = ImGui::GetContentRegionAvail();
+
+    int width = std::max(1, static_cast<int>(available.x));
+    int height = std::max(1, static_cast<int>(available.y));
+
+    auto& engine = Engine::GetInstance();
+
+    if (engine.render != nullptr)
+    {
+        engine.render->SetGameViewportSize(width, height);
+
+        if (engine.scene != nullptr &&
+            !engine.scene->GetMainCameraUID().empty())
+        {
+            ImGui::Image(
+                (ImTextureID)(intptr_t)engine.render->GetGameTexture(),
+                ImVec2(
+                    static_cast<float>(width),
+                    static_cast<float>(height)
+                ),
+                ImVec2(0.0f, 1.0f),
+                ImVec2(1.0f, 0.0f)
+            );
+        }
+        else
+        {
+            ImGui::SetCursorPos(
+                ImVec2(
+                    available.x * 0.5f - 65.0f,
+                    available.y * 0.5f
+                )
+            );
+
+            ImGui::TextDisabled("No Active Camera");
+        }
+    }
+
+    ImGui::End();
+}
 
 void Editor::DrawHierarchy()
 {
@@ -2399,6 +2388,18 @@ void Editor::DrawProjectWindow()
     static std::vector<Mesh> previewCPUMeshes;
     static std::string previewAssetPath;
 
+    // ========================================================
+    // ASSET SELECTION AND DELETE STATE
+    // ========================================================
+
+    static std::string selectedAssetPath;
+    static std::string pendingDeleteAssetPath;
+
+    static bool openDeleteConfirmation = false;
+
+    // Tamaño de las miniaturas del Project Window.
+    static float projectThumbnailSize = 88.0f;
+
     static bool renamingFolder = false;
     static bool focusFolderName = false;
 
@@ -2492,7 +2493,43 @@ void Editor::DrawProjectWindow()
     ImGui::Text("%s", projectCurrentPath.c_str());
     ImGui::Separator();
 
+    // ========================================================
+// PROJECT GRID SETTINGS
+// ========================================================
+
+    ImGui::SetNextItemWidth(150.0f);
+    ImGui::SliderFloat(
+        "Thumbnail Size",
+        &projectThumbnailSize,
+        48.0f,
+        160.0f,
+        "%.0f"
+    );
+
+    ImGui::Separator();
+
     std::error_code error;
+
+    const float tileWidth = (std::max)(projectThumbnailSize + 24.0f, 112.0f);
+    const float tileHeight = projectThumbnailSize + 48.0f;
+
+    const float availableWidth = ImGui::GetContentRegionAvail().x;
+
+    const int columns = (std::max)(
+        1,
+        static_cast<int>(availableWidth / tileWidth)
+        );
+
+    Engine& engine = Engine::GetInstance();
+
+    const AssetDatabase* database = nullptr;
+
+    if (engine.resourceManager != nullptr)
+    {
+        database = &engine.resourceManager->GetAssetDatabase();
+    }
+
+    int column = 0;
 
     for (const auto& entry :
         fs::directory_iterator(currentFolder, error))
@@ -2503,63 +2540,366 @@ void Editor::DrawProjectWindow()
         const std::string name =
             entry.path().filename().string();
 
-        // ====================================================
-        // FOLDER
-        // ====================================================
-
-        if (entry.is_directory())
+        if (!entry.is_directory() &&
+            entry.path().extension() == ".meta")
         {
-            const fs::path folderPath = entry.path();
+            continue;
+        }
 
-            const std::string relativeFolderPath =
-                folderPath.lexically_relative(assetsRoot)
-                .empty()
-                ? "Assets"
-                : (fs::path("Assets") /
-                    folderPath.lexically_relative(assetsRoot))
-                .generic_string();
+        const fs::path itemPath = entry.path();
 
-            // -----------------------------------------------
-            // FOLDER SELECTABLE
-            // -----------------------------------------------
+        ImGui::PushID(itemPath.string().c_str());
 
-            if (ImGui::Selectable(
-                (">>  " + name).c_str(),
-                false,
-                ImGuiSelectableFlags_AllowDoubleClick))
+        ImGui::BeginGroup();
+
+        // ----------------------------------------------------
+        // THUMBNAIL BUTTON
+        // ----------------------------------------------------
+
+        const ImVec2 buttonSize(
+            tileWidth - 8.0f,
+            projectThumbnailSize + 8.0f
+        );
+
+        ImGui::InvisibleButton(
+            "AssetThumbnail",
+            buttonSize
+        );
+
+        const ImVec2 itemMin = ImGui::GetItemRectMin();
+        const ImVec2 itemMax = ImGui::GetItemRectMax();
+
+        // ----------------------------------------------------
+        // ASSET SELECTION
+        // ----------------------------------------------------
+
+        const bool assetLeftClicked =
+            ImGui::IsItemClicked(ImGuiMouseButton_Left);
+
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+
+        const ImVec2 center(
+            (itemMin.x + itemMax.x) * 0.5f,
+            (itemMin.y + itemMax.y) * 0.5f
+        );
+
+        const float halfSize = projectThumbnailSize * 0.5f;
+
+        const ImVec2 imageMin(
+            center.x - halfSize,
+            center.y - halfSize
+        );
+
+        const ImVec2 imageMax(
+            center.x + halfSize,
+            center.y + halfSize
+        );
+
+        // Fondo de la miniatura.
+        drawList->AddRectFilled(
+            itemMin,
+            itemMax,
+            IM_COL32(45, 47, 53, 255),
+            5.0f
+        );
+
+        drawList->AddRect(
+            itemMin,
+            itemMax,
+            IM_COL32(75, 78, 86, 255),
+            5.0f
+        );
+
+        bool isFolder = entry.is_directory();
+
+        const AssetInfo* asset = nullptr;
+
+        if (!isFolder && database != nullptr)
+        {
+            asset = database->FindByPath(
+                fs::absolute(itemPath).string()
+            );
+        }
+
+        // ----------------------------------------------------
+        // SELECT ASSET
+        // ----------------------------------------------------
+
+        if (!isFolder && assetLeftClicked && asset != nullptr)
+        {
+            selectedAssetPath =
+                fs::absolute(itemPath).lexically_normal().string();
+        }
+
+        // ----------------------------------------------------
+        // SELECTED ASSET HIGHLIGHT
+        // ----------------------------------------------------
+
+        if (!isFolder &&
+            !selectedAssetPath.empty() &&
+            fs::absolute(itemPath).lexically_normal().string()
+            == selectedAssetPath)
+        {
+            drawList->AddRect(
+                itemMin,
+                itemMax,
+                IM_COL32(70, 145, 255, 255),
+                5.0f,
+                0,
+                2.5f
+            );
+        }
+
+        const std::string extension =
+            itemPath.extension().string();
+
+        // ----------------------------------------------------
+        // FOLDER PREVIEW
+        // ----------------------------------------------------
+
+        if (isFolder)
+        {
+            const float folderWidth = projectThumbnailSize * 0.72f;
+            const float folderHeight = projectThumbnailSize * 0.48f;
+
+            const ImVec2 folderMin(
+                center.x - folderWidth * 0.5f,
+                center.y - folderHeight * 0.35f
+            );
+
+            const ImVec2 folderMax(
+                center.x + folderWidth * 0.5f,
+                center.y + folderHeight * 0.65f
+            );
+
+            drawList->AddRectFilled(
+                ImVec2(folderMin.x, folderMin.y - folderHeight * 0.18f),
+                ImVec2(folderMin.x + folderWidth * 0.42f, folderMin.y),
+                IM_COL32(220, 166, 65, 255),
+                3.0f
+            );
+
+            drawList->AddRectFilled(
+                folderMin,
+                folderMax,
+                IM_COL32(220, 166, 65, 255),
+                5.0f
+            );
+        }
+
+        // ----------------------------------------------------
+        // TEXTURE PREVIEW
+        // ----------------------------------------------------
+
+        else if (asset != nullptr &&
+            asset->assetType == "texture" &&
+            engine.render != nullptr)
+        {
+            const GLuint textureID =
+                engine.render->GetTexturePreview(
+                    fs::absolute(itemPath).string()
+                );
+
+            if (textureID != 0)
             {
-                if (ImGui::IsMouseDoubleClicked(
-                    ImGuiMouseButton_Left))
+                drawList->AddImage(
+                    (ImTextureID)(intptr_t)textureID,
+                    imageMin,
+                    imageMax,
+                    ImVec2(0.0f, 1.0f),
+                    ImVec2(1.0f, 0.0f)
+                );
+            }
+            else
+            {
+                drawList->AddText(
+                    ImVec2(center.x - 25.0f, center.y - 7.0f),
+                    IM_COL32(220, 220, 220, 255),
+                    "IMAGE"
+                );
+            }
+        }
+
+        // ----------------------------------------------------
+        // MODEL PREVIEW PLACEHOLDER
+        // ----------------------------------------------------
+
+        else if (asset != nullptr &&
+            asset->assetType == "model")
+        {
+            // ========================================================
+// REAL 3D MODEL THUMBNAIL
+// ========================================================
+
+            Engine& modelEngine = Engine::GetInstance();
+
+            GLuint thumbnailTexture = 0;
+
+            if (modelEngine.render != nullptr &&
+                modelEngine.resourceManager != nullptr)
+            {
+                const AssetDatabase& assetDatabase =
+                    modelEngine.resourceManager->GetAssetDatabase();
+
+                const AssetInfo* modelAsset =
+                    assetDatabase.FindByPath(
+                        fs::absolute(itemPath).string()
+                    );
+
+                if (modelAsset != nullptr &&
+                    modelAsset->assetType == "model")
                 {
-                    projectCurrentPath = relativeFolderPath;
+                    // 1. Comprobar si ya existe la miniatura.
+                    thumbnailTexture =
+                        modelEngine.render->GetModelThumbnail(
+                            modelAsset->guid
+                        );
+
+                    // 2. Si no existe, generar el preview.
+                    if (thumbnailTexture == 0)
+                    {
+                        std::vector<Mesh> cpuMeshes;
+                        std::string outputBinaryPath;
+
+                        const bool imported =
+                            ModelImporter::ImportModel(
+                                itemPath.string(),
+                                modelAsset->guid,
+                                assetDatabase,
+                                cpuMeshes,
+                                outputBinaryPath,
+                                false
+                            );
+
+                        if (imported)
+                        {
+                            const bool uploaded =
+                                modelEngine.render->SetModelPreviewMeshes(
+                                    cpuMeshes
+                                );
+
+                            if (uploaded)
+                            {
+                                thumbnailTexture =
+                                    modelEngine.render->CreateModelThumbnail(
+                                        modelAsset->guid,
+                                        128,
+                                        128
+                                    );
+                            }
+
+                            // Liberar los meshes GPU temporales.
+                            modelEngine.render->ClearModelPreview();
+                        }
+                    }
                 }
             }
 
-            // -----------------------------------------------
-            // REGISTER FOLDER DROP TARGET
-            // -----------------------------------------------
+            // 3. Mostrar la miniatura.
+            if (thumbnailTexture != 0)
+            {
+                ImVec2 imageMin = ImGui::GetItemRectMin();
+                ImVec2 imageMax = ImGui::GetItemRectMax();
 
-            const ImVec2 min = ImGui::GetItemRectMin();
-            const ImVec2 max = ImGui::GetItemRectMax();
+                ImGui::GetWindowDrawList()->AddImage(
+                    (ImTextureID)(intptr_t)thumbnailTexture,
+                    imageMin,
+                    imageMax,
+                    ImVec2(0, 1),
+                    ImVec2(1, 0)
+                );
+            }
+        }
+
+        // ----------------------------------------------------
+        // OTHER FILE TYPES
+        // ----------------------------------------------------
+
+        else
+        {
+            const char* fileType = "FILE";
+            ImU32 fileColor = IM_COL32(145, 150, 160, 255);
+
+            if (extension == ".glsl" ||
+                extension == ".vert" ||
+                extension == ".frag")
+            {
+                fileType = "SHADER";
+                fileColor = IM_COL32(180, 125, 220, 255);
+            }
+            else if (extension == ".json")
+            {
+                fileType = "JSON";
+                fileColor = IM_COL32(220, 175, 90, 255);
+            }
+            else if (extension == ".scene")
+            {
+                fileType = "SCENE";
+                fileColor = IM_COL32(100, 190, 145, 255);
+            }
+
+            drawList->AddRectFilled(
+                ImVec2(center.x - 25.0f, center.y - 32.0f),
+                ImVec2(center.x + 25.0f, center.y + 32.0f),
+                fileColor,
+                5.0f
+            );
+
+            const ImVec2 textSize = ImGui::CalcTextSize(fileType);
+
+            drawList->AddText(
+                ImVec2(
+                    center.x - textSize.x * 0.5f,
+                    center.y - textSize.y * 0.5f
+                ),
+                IM_COL32(255, 255, 255, 255),
+                fileType
+            );
+        }
+
+        // ----------------------------------------------------
+        // FOLDER DOUBLE CLICK
+        // ----------------------------------------------------
+
+        if (isFolder &&
+            ImGui::IsItemHovered() &&
+            ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+        {
+            const fs::path relativeFolderPath =
+                itemPath.lexically_relative(assetsRoot);
+
+            projectCurrentPath =
+                (fs::path("Assets") / relativeFolderPath)
+                .generic_string();
+        }
+
+        // ----------------------------------------------------
+        // FOLDER DROP TARGET
+        // ----------------------------------------------------
+
+        if (isFolder)
+        {
+            const fs::path relativeFolderPath =
+                itemPath.lexically_relative(assetsRoot);
+
+            const std::string relativeFolderString =
+                (fs::path("Assets") / relativeFolderPath)
+                .generic_string();
 
             folderTargets.push_back({
-                relativeFolderPath,
-                min.x,
-                min.y,
-                max.x,
-                max.y
+                relativeFolderString,
+                itemMin.x,
+                itemMin.y,
+                itemMax.x,
+                itemMax.y
                 });
 
-            // -----------------------------------------------
-            // FOLDER CONTEXT MENU
-            // -----------------------------------------------
-
-            if (ImGui::BeginPopupContextItem(
-                ("FolderContext_" + relativeFolderPath).c_str()))
+            // Context menu de carpeta.
+            if (ImGui::BeginPopupContextItem("FolderContext"))
             {
                 if (ImGui::MenuItem("New Folder"))
                 {
-                    folderCreationParent = folderPath;
+                    folderCreationParent = itemPath;
                     folderToRename.clear();
 
                     strcpy_s(
@@ -2575,7 +2915,7 @@ void Editor::DrawProjectWindow()
 
                 if (ImGui::MenuItem("Rename"))
                 {
-                    folderToRename = folderPath;
+                    folderToRename = itemPath;
                     folderCreationParent.clear();
 
                     strcpy_s(
@@ -2593,155 +2933,129 @@ void Editor::DrawProjectWindow()
             }
         }
 
-        // ====================================================
-        // FILE
-        // ====================================================
+        // ----------------------------------------------------
+        // FILE CONTEXT MENU
+        // ----------------------------------------------------
 
-        else
+
+        else if (ImGui::BeginPopupContextItem("FileContext"))
         {
-            if (entry.path().extension() == ".meta")
-                continue;
-
-            const std::string extension =
-                entry.path().extension().string();
-
-            std::string prefix = "FILE";
-
-            if (extension == ".fbx" ||
-                extension == ".obj" ||
-                extension == ".gltf" ||
-                extension == ".glb" ||
-                extension == ".dae" ||
-                extension == ".3ds")
+            if (asset != nullptr)
             {
-                prefix = "MESH";
-            }
-            else if (
-                extension == ".png" ||
-                extension == ".jpg" ||
-                extension == ".jpeg" ||
-                extension == ".tga" ||
-                extension == ".bmp" ||
-                extension == ".tif" ||
-                extension == ".tiff")
-            {
-                prefix = "IMAGE";
-            }
-            else if (
-                extension == ".glsl" ||
-                extension == ".vert" ||
-                extension == ".frag")
-            {
-                prefix = "SHADER";
-            }
-            else if (extension == ".json")
-            {
-                prefix = "DATA";
-            }
+                // Seleccionar también al abrir el menú contextual.
+                selectedAssetPath =
+                    fs::absolute(itemPath).lexically_normal().string();
 
-            ImGui::TextDisabled(
-                "%-6s",
-                prefix.c_str()
-            );
+                // ------------------------------------------------
+                // IMPORT SETTINGS
+                // ------------------------------------------------
 
-            ImGui::SameLine();
-
-            // -----------------------------------------------
-            // FILE SELECTABLE
-            // -----------------------------------------------
-
-            ImGui::Selectable(
-                name.c_str(),
-                false,
-                ImGuiSelectableFlags_AllowDoubleClick
-            );
-
-
-            if (ImGui::BeginPopupContextItem(
-                ("FileContext_" + entry.path().string()).c_str(),
-                ImGuiPopupFlags_MouseButtonRight))
-            {
-                Engine& engine = Engine::GetInstance();
-
-                if (engine.resourceManager != nullptr)
+                if (asset->assetType == "model" ||
+                    asset->assetType == "texture")
                 {
-                    const AssetInfo* asset =
-                        engine.resourceManager->GetAssetDatabase()
-                        .FindByPath(entry.path().string());
-
-                    if (asset != nullptr &&
-                        (asset->assetType == "model" ||
-                            asset->assetType == "texture"))
+                    if (ImGui::MenuItem("Import Settings"))
                     {
-                        if (ImGui::MenuItem("Import Settings"))
-                        {
-                            importSettingsAssetPath = entry.path().string();
-                            initializeImportSettings = true;
-                            openImportSettingsPopup = true;
-                        }
-                    }
-                    else
-                    {
-                        ImGui::TextDisabled("No import settings available");
-                    }
-                }
+                        importSettingsAssetPath =
+                            fs::absolute(itemPath).string();
 
-                ImGui::EndPopup();
-            }
-
-
-            // -----------------------------------------------
-            // FILE DRAG SOURCE
-            // -----------------------------------------------
-
-            if (ImGui::BeginDragDropSource())
-            {
-                Engine& engine = Engine::GetInstance();
-
-                if (engine.resourceManager != nullptr)
-                {
-                    const AssetDatabase& database =
-                        engine.resourceManager->GetAssetDatabase();
-
-                    // FindByPath espera una ruta absoluta.
-                    const AssetInfo* asset =
-                        database.FindByPath(
-                            entry.path().string()
-                        );
-
-                    if (asset != nullptr &&
-                        asset->assetType == "model")
-                    {
-                        ImGui::SetDragDropPayload(
-                            "ASSET_MODEL_GUID",
-                            asset->guid.c_str(),
-                            asset->guid.size() + 1
-                        );
-
-                        ImGui::Text(
-                            "Model: %s",
-                            name.c_str()
-                        );
-                    }
-                    else
-                    {
-                        ImGui::Text(
-                            "%s",
-                            name.c_str()
-                        );
+                        initializeImportSettings = true;
+                        openImportSettingsPopup = true;
                     }
                 }
                 else
                 {
-                    ImGui::Text(
-                        "%s",
-                        name.c_str()
+                    ImGui::TextDisabled(
+                        "No import settings available"
                     );
                 }
 
-                ImGui::EndDragDropSource();
+                ImGui::Separator();
+
+                // ------------------------------------------------
+                // DELETE
+                // ------------------------------------------------
+
+                if (ImGui::MenuItem("Delete"))
+                {
+                    pendingDeleteAssetPath =
+                        fs::absolute(itemPath).lexically_normal().string();
+
+                    openDeleteConfirmation = true;
+                }
             }
+
+            ImGui::EndPopup();
         }
+
+        // ----------------------------------------------------
+        // MODEL DRAG SOURCE
+        // ----------------------------------------------------
+
+        if (!isFolder &&
+            asset != nullptr &&
+            asset->assetType == "model" &&
+            ImGui::BeginDragDropSource())
+        {
+            ImGui::SetDragDropPayload(
+                "ASSET_MODEL_GUID",
+                asset->guid.c_str(),
+                asset->guid.size() + 1
+            );
+
+            ImGui::Text(
+                "Model: %s",
+                name.c_str()
+            );
+
+            ImGui::EndDragDropSource();
+        }
+
+        // ----------------------------------------------------
+        // ASSET NAME
+        // ----------------------------------------------------
+
+        ImGui::SetCursorPosX(
+            ImGui::GetCursorPosX() + 2.0f
+        );
+
+        ImGui::PushTextWrapPos(
+            ImGui::GetCursorPosX() + tileWidth - 12.0f
+        );
+
+        ImGui::Text(
+            "%s",
+            name.c_str()
+        );
+
+        ImGui::PopTextWrapPos();
+
+        ImGui::EndGroup();
+
+        ImGui::PopID();
+
+        // ----------------------------------------------------
+        // NEXT GRID COLUMN
+        // ----------------------------------------------------
+
+        ++column;
+
+        if (column < columns)
+            ImGui::SameLine();
+        else
+            column = 0;
+    }
+
+    // ========================================================
+    // DELETE KEY
+    // ========================================================
+
+    if (!selectedAssetPath.empty() &&
+        ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
+        !ImGui::GetIO().WantTextInput &&
+        ImGui::IsKeyPressed(ImGuiKey_Delete))
+    {
+        pendingDeleteAssetPath = selectedAssetPath;
+        openDeleteConfirmation = true;
     }
 
     // ========================================================
@@ -2773,6 +3087,88 @@ void Editor::DrawProjectWindow()
     }
 
     ImGui::EndChild();
+
+
+    // ========================================================
+    // DELETE ASSET CONFIRMATION
+    // ========================================================
+
+    if (openDeleteConfirmation)
+    {
+        ImGui::OpenPopup("Delete Asset Confirmation");
+        openDeleteConfirmation = false;
+    }
+
+    if (ImGui::BeginPopupModal(
+        "Delete Asset Confirmation",
+        nullptr,
+        ImGuiWindowFlags_AlwaysAutoResize))
+    {
+        ImGui::TextWrapped(
+            "This will permanently delete the asset and its "
+            "imported data from Library."
+        );
+
+        ImGui::TextWrapped(
+            "This action cannot be undone."
+        );
+
+        ImGui::Spacing();
+
+        ImGui::Separator();
+
+        ImGui::Spacing();
+
+        ImGui::Text(
+            "Asset: %s",
+            fs::path(pendingDeleteAssetPath)
+            .filename().string().c_str()
+        );
+
+        ImGui::Spacing();
+
+        // ------------------------------------------------
+        // CONFIRM DELETE
+        // ------------------------------------------------
+
+        if (ImGui::Button("Delete", ImVec2(120.0f, 0.0f)))
+        {
+            Engine& engine = Engine::GetInstance();
+
+            if (engine.resourceManager != nullptr)
+            {
+                if (engine.resourceManager->DeleteAsset(
+                    pendingDeleteAssetPath))
+                {
+                    LOG("Asset deleted from Project Window");
+
+                    selectedAssetPath.clear();
+                    pendingDeleteAssetPath.clear();
+                }
+                else
+                {
+                    LOG("ERROR: Could not delete selected asset");
+                }
+            }
+
+            ImGui::CloseCurrentPopup();
+        }
+
+        ImGui::SameLine();
+
+        // ------------------------------------------------
+        // CANCEL
+        // ------------------------------------------------
+
+        if (ImGui::Button("Cancel", ImVec2(120.0f, 0.0f)))
+        {
+            pendingDeleteAssetPath.clear();
+
+            ImGui::CloseCurrentPopup();
+        }
+
+        ImGui::EndPopup();
+    }
 
 
     // ========================================================
@@ -3782,6 +4178,7 @@ void Editor::DrawProjectWindow()
     if (!pendingExternalDrops.empty())
     {
         bool copiedAnyFile = false;
+        std::vector<std::string> copiedAssetPaths;
 
         for (const PendingExternalFileDrop& drop : pendingExternalDrops)
         {
@@ -3862,6 +4259,10 @@ void Editor::DrawProjectWindow()
                 destinationPath.string().c_str()
             );
 
+            copiedAssetPaths.push_back(
+                destinationPath.lexically_normal().string()
+            );
+
             AddConsoleLog(
                 "Asset copied: " +
                 destinationPath.filename().string()
@@ -3874,23 +4275,79 @@ void Editor::DrawProjectWindow()
 
         // Actualizar AssetDatabase para crear los .meta.
 
-        if (copiedAnyFile)
-        {
-            Engine& engine = Engine::GetInstance();
+        
+if (copiedAnyFile)
+{
+    Engine& engine = Engine::GetInstance();
 
-            if (engine.resourceManager != nullptr)
+    if (engine.resourceManager != nullptr)
+    {
+        ResourceManager* resourceManager = engine.resourceManager.get();
+
+        // Actualizar AssetDatabase y generar los .meta.
+        if (!resourceManager->GetAssetDatabase().Refresh(
+            assetsRoot.string()))
+        {
+            LOG("ERROR: Could not refresh AssetDatabase");
+        }
+        else
+        {
+            LOG("AssetDatabase refreshed successfully");
+
+            // Generar inmediatamente los binarios de Library.
+            for (const std::string& assetPath : copiedAssetPaths)
             {
-                if (!engine.resourceManager->GetAssetDatabase().Refresh(
-                    assetsRoot.string()))
+                const AssetInfo* asset =
+                    resourceManager->GetAssetDatabase()
+                    .FindByPath(assetPath);
+
+                if (asset == nullptr)
                 {
-                    LOG("ERROR: Could not refresh AssetDatabase");
+                    LOG(
+                        "ERROR: Imported asset not found: %s",
+                        assetPath.c_str()
+                    );
+
+                    continue;
+                }
+
+                // ReimportAsset soporta modelos y texturas.
+                if (asset->assetType == "model" ||
+                    asset->assetType == "texture")
+                {
+                    if (resourceManager->ReimportAsset(assetPath))
+                    {
+                        LOG(
+                            "Asset imported successfully: %s",
+                            assetPath.c_str()
+                        );
+
+                        AddConsoleLog(
+                            "Asset imported: " +
+                            std::filesystem::path(assetPath)
+                            .filename().string()
+                        );
+                    }
+                    else
+                    {
+                        LOG(
+                            "ERROR: Could not generate Library binary: %s",
+                            assetPath.c_str()
+                        );
+                    }
                 }
                 else
                 {
-                    LOG("AssetDatabase refreshed successfully");
+                    LOG(
+                        "No binary importer available for asset: %s",
+                        assetPath.c_str()
+                    );
                 }
             }
         }
+    }
+}
+
     }
 
     ImGui::End();
@@ -4077,8 +4534,110 @@ void Editor::DrawConfiguration()
             );
 
             // ========================================================
-// OCTREE SETTINGS
+// MAIN CAMERA
 // ========================================================
+
+            if (engine.scene != nullptr)
+            {
+                Scene* scene = engine.scene.get();
+
+                const std::string& mainCameraUID =
+                    scene->GetMainCameraUID();
+
+                // Recopilar todas las cámaras de la escena.
+                std::vector<GameObject*> cameraObjects;
+
+                std::function<void(GameObject&)> FindCameras;
+
+                FindCameras = [&](GameObject& object)
+                    {
+                        if (!object.IsActive())
+                            return;
+
+                        for (const auto& component : object.GetComponents())
+                        {
+                            if (!component ||
+                                component->GetType() != ComponentType::Camera ||
+                                !component->IsActive())
+                            {
+                                continue;
+                            }
+
+                            cameraObjects.push_back(&object);
+                            break;
+                        }
+
+                        for (const auto& child : object.GetChildren())
+                        {
+                            if (child)
+                                FindCameras(*child);
+                        }
+                    };
+
+                for (const auto& root : scene->GetRootObjects())
+                {
+                    if (root)
+                        FindCameras(*root);
+                }
+
+                // Encontrar el nombre de la cámara seleccionada.
+                const char* currentCameraName = "None";
+
+                for (GameObject* object : cameraObjects)
+                {
+                    if (object->GetUID() == mainCameraUID)
+                    {
+                        currentCameraName = object->GetName().c_str();
+                        break;
+                    }
+                }
+
+                ImGui::Text("Main Camera");
+
+                if (ImGui::BeginCombo(
+                    "##MainCamera",
+                    currentCameraName))
+                {
+                    // Opción None.
+                    const bool noneSelected = mainCameraUID.empty();
+
+                    if (ImGui::Selectable("None", noneSelected))
+                    {
+                        scene->SetMainCameraUID("");
+                    }
+
+                    if (noneSelected)
+                        ImGui::SetItemDefaultFocus();
+
+                    // Cámaras disponibles.
+                    for (GameObject* object : cameraObjects)
+                    {
+                        const bool selected =
+                            object->GetUID() == mainCameraUID;
+
+                        if (ImGui::Selectable(
+                            object->GetName().c_str(),
+                            selected))
+                        {
+                            scene->SetMainCameraUID(object->GetUID());
+                        }
+
+                        if (selected)
+                            ImGui::SetItemDefaultFocus();
+                    }
+
+                    ImGui::EndCombo();
+                }
+            }
+
+            ImGui::Separator();
+
+            // SHOW AABBs
+            ImGui::Checkbox("Show AABBs", &render.showAABBs);
+
+            // ========================================================
+            // OCTREE SETTINGS
+            // ========================================================
 
             if (engine.scene != nullptr)
             {
@@ -4772,15 +5331,6 @@ void Editor::DrawInspector()
             }
 
             ImGui::Separator();
-
-            ImGui::Text("Debug Visualization");
-
-            bool showAABBs = camera->GetShowAABBs();
-
-            if (ImGui::Checkbox("Show AABBs", &showAABBs))
-            {
-                camera->SetShowAABBs(showAABBs);
-            }
 
             ImGui::TextDisabled("Camera direction: +Z");
         }
