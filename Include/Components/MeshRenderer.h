@@ -27,10 +27,25 @@ public:
     bool HasMesh() const;
 
     // Textura asignada manualmente.
-    void SetTexturePath(const std::string& path);
-    const std::string& GetTexturePath() const;
-    bool HasTextureOverride() const;
-    void ClearTextureOverride();
+    void SetTextureGUID(const std::string& guid)
+    {
+        textureGUID = guid;
+    }
+
+    const std::string& GetTextureGUID() const
+    {
+        return textureGUID;
+    }
+
+    bool HasTextureOverride() const
+    {
+        return !textureGUID.empty();
+    }
+
+    void ClearTextureOverride()
+    {
+        textureGUID.clear();
+    }
 
     void SetMeshIndex(std::size_t index);
     std::size_t GetMeshIndex() const;
@@ -55,7 +70,7 @@ private:
     std::string modelGUID;
     std::size_t subMeshIndex = InvalidIndex;
 
-    std::string texturePath;
+    std::string textureGUID;
 
     bool showFaceNormals = false;
     bool showVertexNormals = false;

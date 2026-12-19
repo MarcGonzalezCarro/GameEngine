@@ -523,6 +523,9 @@ bool Scene::Deserialize(const nlohmann::json& data)
 
 bool Scene::ResolveMeshReferences(ResourceManager& resourceManager)
 {
+    LOG("DEBUG: Starting root objects traversal. Count: %zu",
+        rootObjects.size());
+
     bool allResolved = true;
 
     std::function<void(GameObject*)> resolveObject =
@@ -612,11 +615,33 @@ bool Scene::ResolveMeshReferences(ResourceManager& resourceManager)
             // --------------------------------------------
             // RECORRER HIJOS
             // --------------------------------------------
+            LOG("DEBUG: Before GetChildren");
 
-            for (const auto& child : object->GetChildren())
+            const auto& children = object->GetChildren();
+
+            LOG("DEBUG: GetChildren returned. Count: %zu",
+                children.size());
+
+            for (std::size_t i = 0; i < children.size(); ++i)
             {
-                resolveObject(child.get());
+                LOG("DEBUG: Checking child %zu of object %s",
+                    i,
+                    object->GetName().c_str());
+
+                if (!children[i])
+                {
+                    LOG("WARNING: Null child found");
+                    continue;
+                }
+
+                LOG("DEBUG: Child pointer valid. Resolving child");
+
+                resolveObject(children[i].get());
+
+                LOG("DEBUG: Child resolved successfully");
             }
+
+            LOG("DEBUG: Finished children of object");
         };
 
     // --------------------------------------------
@@ -628,13 +653,19 @@ bool Scene::ResolveMeshReferences(ResourceManager& resourceManager)
         resolveObject(root.get());
     }
 
-    for (const auto& root : rootObjects)
+    for (std::size_t i = 0; i < rootObjects.size(); ++i)
     {
-        if (root)
-            root->UpdateWorldAABB();
+        LOG("DEBUG: Resolving root object %zu", i);
+
+        resolveObject(rootObjects[i].get());
+
+        LOG("DEBUG: Root object %zu resolved", i);
     }
 
+    LOG("DEBUG: Finished resolving all root objects");
+
     return allResolved;
+
 }
 
 bool Scene::BeginPlay()

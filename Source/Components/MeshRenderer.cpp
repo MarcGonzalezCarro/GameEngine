@@ -37,25 +37,6 @@ bool MeshRenderer::HasMesh() const
         subMeshIndex != InvalidIndex;
 }
 
-void MeshRenderer::SetTexturePath(const std::string& path)
-{
-    texturePath = path;
-}
-
-const std::string& MeshRenderer::GetTexturePath() const
-{
-    return texturePath;
-}
-
-bool MeshRenderer::HasTextureOverride() const
-{
-    return !texturePath.empty();
-}
-
-void MeshRenderer::ClearTextureOverride()
-{
-    texturePath.clear();
-}
 
 // ============================================================
 // SERIALIZATION
@@ -68,7 +49,7 @@ nlohmann::json MeshRenderer::Serialize() const
     data["MeshGUID"] = modelGUID;
     data["SubMeshIndex"] = subMeshIndex;
 
-    data["TexturePath"] = texturePath;
+    data["TextureGUID"] = textureGUID;
 
     data["ShowFaceNormals"] = showFaceNormals;
     data["ShowVertexNormals"] = showVertexNormals;
@@ -187,12 +168,6 @@ bool MeshRenderer::Deserialize(const nlohmann::json& data)
             return false;
     }
 
-    if (!data.contains("TexturePath") ||
-        !data["TexturePath"].is_string())
-    {
-        return false;
-    }
-
     if (!data.contains("ShowFaceNormals") ||
         !data["ShowFaceNormals"].is_boolean() ||
         !data.contains("ShowVertexNormals") ||
@@ -209,7 +184,7 @@ bool MeshRenderer::Deserialize(const nlohmann::json& data)
     modelGUID = newGUID;
     subMeshIndex = static_cast<std::size_t>(index);
 
-    texturePath = data["TexturePath"].get<std::string>();
+    textureGUID = data.value("TextureGUID", std::string());
 
     showFaceNormals = data["ShowFaceNormals"].get<bool>();
     showVertexNormals = data["ShowVertexNormals"].get<bool>();

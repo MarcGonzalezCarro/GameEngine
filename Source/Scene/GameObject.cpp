@@ -308,10 +308,11 @@ void GameObject::CopyComponentsTo(GameObject& target)
             destination->SetLocalBounds(source->GetLocalBounds());
 
             // Textura personalizada.
+            // Textura personalizada: copiar referencia mediante GUID.
             if (source->HasTextureOverride())
             {
-                destination->SetTexturePath(
-                    source->GetTexturePath()
+                destination->SetTextureGUID(
+                    source->GetTextureGUID()
                 );
             }
             else

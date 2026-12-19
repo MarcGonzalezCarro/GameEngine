@@ -11,6 +11,9 @@
 #include "Scene/Scene.h"
 #include "Editor.h"
 
+#include <filesystem>
+#include <fstream>
+#include <nlohmann/json.hpp>
 //#include "Textures.h"
 //#include "Audio.h"
 
@@ -94,10 +97,11 @@ Engine::Engine()
     );
 
 
-    // Editor después de Render
+#ifndef SUPERENGINE_GAME_MODE
     AddModule(
         std::static_pointer_cast<Module>(editor)
     );
+#endif
 
     render->SetCamera(&editorCamera);
 }
@@ -165,6 +169,9 @@ bool Engine::Start()
 
     bool result = true;
 
+    // --------------------------------------------------------
+    // START MODULES
+    // --------------------------------------------------------
 
     for (const auto& module : moduleList)
     {
@@ -176,14 +183,69 @@ bool Engine::Start()
         }
     }
 
+    if (!result)
+        return false;
+
+    // --------------------------------------------------------
+    // LOAD DEFAULT SCENE
+    // --------------------------------------------------------
+
+    namespace fs = std::filesystem;
+
+    const fs::path scenePath =
+        fs::path(SUPERENGINE_PROJECT_ROOT) /
+        "Assets" / "Scenes" / "MainScene.json";
+
+    LOG("Loading startup scene: %s",
+        scenePath.string().c_str());
+
+    std::ifstream file(scenePath);
+
+    if (!file.is_open())
+    {
+        LOG("ERROR: Could not open startup scene: %s",
+            scenePath.string().c_str());
+
+        return false;
+    }
+
+    try
+    {
+        nlohmann::json sceneData;
+        file >> sceneData;
+        file.close();
+
+        if (!scene->Deserialize(sceneData))
+        {
+            LOG("ERROR: Could not deserialize startup scene");
+            return false;
+        }
+
+        // Resolver referencias de meshes.
+        if (!scene->ResolveMeshReferences(*resourceManager))
+        {
+            LOG("WARNING: Some mesh references could not be resolved");
+        }
+        LOG("DEBUG: ResolveMeshReferences returned");
+        LOG("Startup scene loaded successfully: MainScene");
+
+    }
+    catch (const nlohmann::json::exception& e)
+    {
+        LOG("ERROR: Invalid startup scene JSON: %s", e.what());
+        return false;
+    }
+
 #ifdef SUPERENGINE_GAME_MODE
+
     if (!scene->BeginPlay())
         return false;
 
     timeManager.Start();
+
 #endif
 
-    return result;
+    return true;
 }
 
 

@@ -1344,49 +1344,75 @@ GLuint Render::UploadTexture(
 // ============================================================
 
 GLuint Render::GetOrLoadOverrideTexture(
-    const std::string& path)
+    const std::string& textureGUID)
 {
-    if (path.empty())
+    if (textureGUID.empty())
         return 0;
 
-    // 1. Comprobar caché
-    auto it = textureOverrides.find(path);
+    // 1. Comprobar caché, incluidos los fallos anteriores.
+    auto it = textureOverrides.find(textureGUID);
 
     if (it != textureOverrides.end())
         return it->second.textureID;
 
-    // 2. Cargar imagen
+    // 2. Comprobar ResourceManager.
     auto& resourceManager =
-        *Engine::GetInstance().resourceManager;
+        Engine::GetInstance().resourceManager;
 
+    if (resourceManager == nullptr)
+        return 0;
+
+    // 3. Cargar desde Library mediante GUID.
     Texture texture;
 
-    if (!resourceManager.LoadTexture(path.c_str(), texture))
+    if (!resourceManager->LoadTextureFromLibrary(
+        textureGUID,
+        texture))
     {
-        LOG("Failed to load texture override: %s",
-            path.c_str());
+        LOG(
+            "Failed to load texture override from Library: %s",
+            textureGUID.c_str()
+        );
+
+        // Guardamos también los fallos para no reintentarlo
+        // en cada frame.
+        TextureOverride failedData;
+        failedData.textureID = 0;
+        failedData.width = 0;
+        failedData.height = 0;
+        failedData.failed = true;
+
+        textureOverrides.emplace(textureGUID, failedData);
 
         return 0;
     }
 
-    // 3. Subir a OpenGL
-    GLuint textureID = UploadTexture(texture);
+    // 4. Subir la textura a OpenGL.
+    const GLuint textureID = UploadTexture(texture);
 
     if (textureID == 0)
-        return 0;
+    {
+        TextureOverride failedData;
+        failedData.failed = true;
 
-    // 4. Guardar ID y dimensiones
+        textureOverrides.emplace(textureGUID, failedData);
+
+        return 0;
+    }
+
+    // 5. Guardar resultado en caché.
     TextureOverride overrideData;
 
     overrideData.textureID = textureID;
     overrideData.width = texture.width;
     overrideData.height = texture.height;
+    overrideData.failed = false;
 
-    textureOverrides.emplace(path, overrideData);
+    textureOverrides.emplace(textureGUID, overrideData);
 
     LOG(
         "Texture override loaded: %s (%d x %d)",
-        path.c_str(),
+        textureGUID.c_str(),
         texture.width,
         texture.height
     );
@@ -1886,9 +1912,10 @@ bool Render::PostUpdate()
 
                         if (meshRenderer->HasTextureOverride())
                         {
-                            GLuint overrideID = GetOrLoadOverrideTexture(
-                                meshRenderer->GetTexturePath()
-                            );
+                            const GLuint overrideID =
+                                GetOrLoadOverrideTexture(
+                                    meshRenderer->GetTextureGUID()
+                                );
 
                             if (overrideID != 0)
                                 textureID = overrideID;
@@ -2862,9 +2889,10 @@ void Render::BindSceneFramebuffer()
     );
 }
 
-GLuint Render::GetTexturePreview(const std::string& path)
+GLuint Render::GetTexturePreview(
+    const std::string& textureGUID)
 {
-    return GetOrLoadOverrideTexture(path);
+    return GetOrLoadOverrideTexture(textureGUID);
 }
 
 void Render::UnbindSceneFramebuffer()
@@ -3107,15 +3135,18 @@ void Render::CreateCheckerboardTexture()
 }
 
 bool Render::GetOverrideTextureInfo(
-    const std::string& path,
+    const std::string& textureGUID,
     int& width,
     int& height
 ) const
 {
-    auto it = textureOverrides.find(path);
+    auto it = textureOverrides.find(textureGUID);
 
-    if (it == textureOverrides.end())
+    if (it == textureOverrides.end() ||
+        it->second.failed)
+    {
         return false;
+    }
 
     width = it->second.width;
     height = it->second.height;
@@ -3862,7 +3893,7 @@ void Render::InvalidateAssetPreview(
     // ELIMINAR TEXTURA DE PREVIEW
     // --------------------------------------------------------
 
-    auto textureIt = textureOverrides.find(assetPath);
+    auto textureIt = textureOverrides.find(assetGUID);
 
     if (textureIt != textureOverrides.end())
     {

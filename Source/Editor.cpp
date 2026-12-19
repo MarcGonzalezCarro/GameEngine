@@ -2696,9 +2696,7 @@ void Editor::DrawProjectWindow()
             engine.render != nullptr)
         {
             const GLuint textureID =
-                engine.render->GetTexturePreview(
-                    fs::absolute(itemPath).string()
-                );
+                engine.render->GetTexturePreview(asset->guid);
 
             if (textureID != 0)
             {
@@ -3009,7 +3007,28 @@ void Editor::DrawProjectWindow()
 
             ImGui::EndDragDropSource();
         }
+        // ----------------------------------------------------
+        // TEXTURE DRAG SOURCE
+        // ----------------------------------------------------
 
+        if (!isFolder &&
+            asset != nullptr &&
+            asset->assetType == "texture" &&
+            ImGui::BeginDragDropSource())
+        {
+            ImGui::SetDragDropPayload(
+                "ASSET_TEXTURE_GUID",
+                asset->guid.c_str(),
+                asset->guid.size() + 1
+            );
+
+            ImGui::Text(
+                "Texture: %s",
+                name.c_str()
+            );
+
+            ImGui::EndDragDropSource();
+        }
         // ----------------------------------------------------
         // ASSET NAME
         // ----------------------------------------------------
@@ -3699,18 +3718,19 @@ void Editor::DrawProjectWindow()
 
                 if (engine.render != nullptr)
                 {
-                    // Carga la textura si todavía no está en caché.
+                    // Cargar la textura original para obtener sus dimensiones.
+                    engine.render->GetTexturePreview(asset->guid);
+
+                    // Obtener la textura OpenGL del preview de Import Settings.
                     const GLuint previewTexture =
-                        engine.render->GetTexturePreview(
-                            importSettingsAssetPath
-                        );
+                        engine.render->GetImportSettingsTexturePreview();
 
                     int textureWidth = 0;
                     int textureHeight = 0;
 
                     const bool hasTextureInfo =
                         engine.render->GetOverrideTextureInfo(
-                            importSettingsAssetPath,
+                            asset->guid,
                             textureWidth,
                             textureHeight
                         );
@@ -5355,7 +5375,58 @@ void Editor::DrawInspector()
         {
             auto* meshRenderer =
                 static_cast<MeshRenderer*>(renderer);
+            // ========================================
+            // TEXTURE DRAG & DROP
+            // ========================================
 
+            ImGui::Text("Custom Texture");
+
+            ImGui::Button(
+                "Drop a texture here",
+                ImVec2(-1.0f, 45.0f)
+            );
+
+            if (ImGui::BeginDragDropTarget())
+            {
+                const ImGuiPayload* payload =
+                    ImGui::AcceptDragDropPayload("ASSET_TEXTURE_GUID");
+
+                if (payload != nullptr && payload->IsDelivery())
+                {
+                    auto& engine = Engine::GetInstance();
+
+                    if (payload->Data != nullptr &&
+                        payload->DataSize > 0 &&
+                        engine.resourceManager != nullptr)
+                    {
+                        const char* droppedGUID =
+                            static_cast<const char*>(payload->Data);
+
+                        const AssetInfo* droppedAsset =
+                            engine.resourceManager
+                            ->GetAssetDatabase()
+                            .FindByGUID(droppedGUID);
+
+                        if (droppedAsset != nullptr &&
+                            droppedAsset->assetType == "texture")
+                        {
+                            meshRenderer->SetTextureGUID(
+                                droppedAsset->guid
+                            );
+
+                            // La textura personalizada tiene prioridad.
+                            meshRenderer->SetUseCheckerboard(false);
+
+                            LOG(
+                                "Texture assigned to MeshRenderer: %s",
+                                droppedAsset->guid.c_str()
+                            );
+                        }
+                    }
+                }
+
+                ImGui::EndDragDropTarget();
+            }
             ImGui::Text(
                 "Mesh index: %zu",
                 meshRenderer->GetMeshIndex()
@@ -5451,20 +5522,32 @@ void Editor::DrawInspector()
 
             if (meshRenderer->HasTextureOverride())
             {
-                path = meshRenderer->GetTexturePath();
+                const std::string& guid =
+                    meshRenderer->GetTextureGUID();
 
-                textureID =
-                    engine.render->GetOrLoadOverrideTexture(path);
+                path = "GUID: " + guid;
 
-                engine.render->GetOverrideTextureInfo(
-                    path,
-                    width,
-                    height
-                );
+                if (engine.render != nullptr)
+                {
+                    textureID =
+                        engine.render->GetOrLoadOverrideTexture(guid);
+
+                    engine.render->GetOverrideTextureInfo(
+                        guid,
+                        width,
+                        height
+                    );
+                }
 
                 source = "Custom texture";
             }
-
+            if (meshRenderer->HasTextureOverride())
+            {
+                if (ImGui::Button("Remove Custom Texture"))
+                {
+                    meshRenderer->ClearTextureOverride();
+                }
+            }
             // ========================================
             // CHECKERBOARD
             // ========================================
