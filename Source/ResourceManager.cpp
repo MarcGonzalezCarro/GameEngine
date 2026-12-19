@@ -1090,7 +1090,16 @@ bool ResourceManager::LoadModel(const char* file_path)
         }
 
         meshRenderer->SetLocalBounds(localBounds);
+        meshObject.UpdateWorldAABB();
 
+        const AABB& worldBounds = meshObject.GetOwnWorldAABB();
+
+        LOG(
+            "[AABB DEBUG] %s | Local: %s | World: %s",
+            mesh.name.c_str(),
+            localBounds.valid ? "VALID" : "INVALID",
+            worldBounds.valid ? "VALID" : "INVALID"
+        );
         LOG(
             "Created submesh: %s | Vertices: %u | Indices: %u | Texture: %s",
             mesh.name.c_str(),
@@ -1249,7 +1258,16 @@ bool ResourceManager::LoadModelFromLibrary(
                 }
 
                 meshRenderer->SetLocalBounds(localBounds);
+                meshObject.UpdateWorldAABB();
 
+                const AABB& worldBounds = meshObject.GetOwnWorldAABB();
+
+                LOG(
+                    "[AABB DEBUG] %s | Local: %s | World: %s",
+                    mesh.name.c_str(),
+                    localBounds.valid ? "VALID" : "INVALID",
+                    worldBounds.valid ? "VALID" : "INVALID"
+                );
                 LOG(
                     "Mesh local bounds: %s | Valid: %s",
                     mesh.name.c_str(),
@@ -2454,6 +2472,135 @@ bool ResourceManager::ReimportAsset(
                 asset.path.c_str());
 
             return false;
+        }
+
+        if (importedMeshes.empty())
+        {
+            LOG("ERROR: Reimported model contains no meshes");
+            return false;
+        }
+
+        // -----------------------------------------------
+        // ACTUALIZAR LOS MESHES EN MEMORIA
+        // -----------------------------------------------
+
+        const std::size_t firstMeshIndex = meshes.size();
+        const std::size_t importedMeshCount = importedMeshes.size();
+
+        // Sustituir el registro GUID -> submeshes.
+        meshRegistry.erase(asset.guid);
+
+        for (std::size_t i = 0; i < importedMeshCount; ++i)
+        {
+            meshes.push_back(std::move(importedMeshes[i]));
+
+            const std::size_t newMeshIndex = meshes.size() - 1;
+
+            if (!RegisterMesh(
+                asset.guid,
+                i,
+                newMeshIndex))
+            {
+                LOG("ERROR: Could not register reimported mesh");
+                return false;
+            }
+        }
+
+        LOG(
+            "Model meshes updated in memory: %zu -> %zu",
+            firstMeshIndex,
+            meshes.size()
+        );
+
+        // -----------------------------------------------
+        // ACTUALIZAR LOS GAMEOBJECTS QUE USAN EL MODELO
+        // -----------------------------------------------
+
+        auto scene = Engine::GetInstance().scene;
+
+        if (scene != nullptr)
+        {
+            std::function<void(GameObject&)> updateObject;
+
+            updateObject = [&](GameObject& object)
+                {
+                    Component* component =
+                        object.GetComponent(ComponentType::MeshRenderer);
+
+                    if (component != nullptr)
+                    {
+                        auto* renderer =
+                            static_cast<MeshRenderer*>(component);
+
+                        if (renderer->GetModelGUID() == asset.guid)
+                        {
+                            const std::size_t subMeshIndex =
+                                renderer->GetSubMeshIndex();
+
+                            if (subMeshIndex < importedMeshCount)
+                            {
+                                const std::size_t newMeshIndex =
+                                    meshRegistry[asset.guid][subMeshIndex];
+
+                                renderer->SetMeshIndex(newMeshIndex);
+
+                                // Recalcular los bounds locales.
+                                const Mesh& mesh = meshes[newMeshIndex];
+
+                                AABB localBounds;
+                                localBounds.Clear();
+
+                                if (mesh.vertices != nullptr &&
+                                    mesh.num_vertices > 0)
+                                {
+                                    for (GLuint vertex = 0;
+                                        vertex < mesh.num_vertices;
+                                        ++vertex)
+                                    {
+                                        const std::size_t offset =
+                                            static_cast<std::size_t>(vertex) * 5;
+
+                                        glm::vec3 position(
+                                            mesh.vertices[offset],
+                                            mesh.vertices[offset + 1],
+                                            mesh.vertices[offset + 2]
+                                        );
+
+                                        localBounds.Encapsulate(position);
+                                    }
+                                }
+
+                                renderer->SetLocalBounds(localBounds);
+                            }
+                            else
+                            {
+                                LOG(
+                                    "WARNING: Reimport changed submesh count. "
+                                    "Object '%s' references a missing submesh.",
+                                    object.GetName().c_str()
+                                );
+                            }
+                        }
+                    }
+
+                    // Actualizar primero los hijos.
+                    for (const auto& child : object.GetChildren())
+                    {
+                        if (child)
+                            updateObject(*child);
+                    }
+
+                    object.UpdateWorldAABB();
+                };
+
+            for (const auto& root : scene->GetRootObjects())
+            {
+                if (root)
+                    updateObject(*root);
+            }
+
+            // Los bounds han cambiado: reconstruir el Octree.
+            scene->RebuildOctree();
         }
     }
     else

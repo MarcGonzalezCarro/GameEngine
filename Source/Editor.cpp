@@ -738,43 +738,91 @@ namespace
 
         std::vector<PickingCandidate> candidates;
 
+        LOG("========== RAYCAST DEBUG ==========");
+        LOG("Octree created: %s", octree.IsCreated() ? "YES" : "NO");
+        LOG("Mesh count: %zu", meshes.size());
+
+        LOG("Ray origin: %.3f %.3f %.3f",
+            ray.origin.x, ray.origin.y, ray.origin.z);
+
+        LOG("Ray direction: %.3f %.3f %.3f",
+            ray.direction.x, ray.direction.y, ray.direction.z);
+
+        const bool useOctree = false; // DEBUG: desactivar Octree temporalmente
         // Añade un objeto como candidato si su AABB propio
         // intersecta el rayo.
         auto addCandidate = [&](GameObject* object)
             {
-                if (object == nullptr || !object->IsActive())
+                if (object == nullptr)
                     return;
+
+                LOG("[PICKING] Object pointer: %p", object);
+
+                if (!object->IsActive())
+                {
+                    LOG("[PICKING] REJECTED: object inactive");
+                    return;
+                }
 
                 auto* renderer = static_cast<MeshRenderer*>(
                     object->GetComponent(ComponentType::MeshRenderer)
                     );
 
-                if (renderer == nullptr ||
-                    !renderer->IsActive() ||
-                    !renderer->HasMesh())
+                if (renderer == nullptr)
                 {
+                    LOG("[PICKING] REJECTED: no MeshRenderer");
                     return;
                 }
 
-                const std::size_t meshIndex =
-                    renderer->GetMeshIndex();
+                if (!renderer->IsActive())
+                {
+                    LOG("[PICKING] REJECTED: MeshRenderer inactive");
+                    return;
+                }
+
+                if (!renderer->HasMesh())
+                {
+                    LOG("[PICKING] REJECTED: HasMesh = false");
+                    return;
+                }
+
+                const std::size_t meshIndex = renderer->GetMeshIndex();
 
                 if (meshIndex >= meshes.size())
+                {
+                    LOG("[PICKING] REJECTED: meshIndex %zu >= mesh count %zu",
+                        meshIndex, meshes.size());
                     return;
+                }
 
                 const AABB& bounds = object->GetOwnWorldAABB();
 
                 if (!bounds.valid)
+                {
+                    LOG("[PICKING] REJECTED: AABB INVALID");
                     return;
+                }
+
+                LOG("[PICKING] AABB min: %.3f %.3f %.3f",
+                    bounds.min.x, bounds.min.y, bounds.min.z);
+
+                LOG("[PICKING] AABB max: %.3f %.3f %.3f",
+                    bounds.max.x, bounds.max.y, bounds.max.z);
 
                 float distance = 0.0f;
 
                 if (IntersectRayAABB(ray, bounds, distance))
                 {
+                    LOG("[PICKING] AABB HIT! Distance: %.3f", distance);
+
                     candidates.push_back({
                         object,
                         distance
                         });
+                }
+                else
+                {
+                    LOG("[PICKING] REJECTED: ray misses AABB");
                 }
             };
 
@@ -782,7 +830,7 @@ namespace
         // 1. OBJETOS STATIC: consultar el Octree.
         // --------------------------------------------------------
 
-        if (octree.IsCreated())
+        if (useOctree)
         {
             std::vector<GameObject*> staticCandidates;
 
@@ -817,7 +865,7 @@ namespace
                 }
             };
 
-        if (octree.IsCreated())
+        if (useOctree)
         {
             // Los estáticos ya vienen del Octree.
             collectDynamic(*sceneRoot);
@@ -997,7 +1045,12 @@ namespace
                 }
             }
         }
+        LOG("Total candidates: %zu", candidates.size());
 
+        LOG("Selected object: %s",
+            closestObject ? closestObject->GetName().c_str() : "NONE");
+
+        LOG("========== END RAYCAST DEBUG ==========");
         return closestObject;
     }
 
@@ -1796,6 +1849,23 @@ void Editor::DrawMainMenu()
                                     LOG(
                                         "WARNING: Scene loaded, but some mesh references could not be resolved"
                                     );
+                                }
+
+                                // ----------------------------------------------------
+                                // REBUILD OCTREE AFTER LOADING SCENE
+                                // ----------------------------------------------------
+
+                                LOG("Rebuilding scene Octree...");
+
+                                engine.scene->RebuildOctree();
+
+                                if (engine.scene->GetOctree().IsCreated())
+                                {
+                                    LOG("Scene Octree rebuilt successfully");
+                                }
+                                else
+                                {
+                                    LOG("WARNING: Scene Octree could not be created");
                                 }
 
                                 LOG("Scene loaded: %s",
@@ -3928,6 +3998,25 @@ void Editor::DrawProjectWindow()
                     if (engine.resourceManager->ReimportAsset(
                         importSettingsAssetPath))
                     {
+                        // Obtener el GUID del asset actualizado.
+                        const AssetInfo* updatedAsset =
+                            engine.resourceManager->GetAssetDatabase()
+                            .FindByPath(importSettingsAssetPath);
+
+                        // Invalidar las previews almacenadas en Render.
+                        if (engine.render != nullptr && updatedAsset != nullptr)
+                        {
+                            const std::string normalizedPath =
+                                std::filesystem::absolute(importSettingsAssetPath)
+                                .lexically_normal()
+                                .string();
+
+                            engine.render->InvalidateAssetPreview(
+                                normalizedPath,
+                                updatedAsset->guid
+                            );
+                        }
+
                         AddConsoleLog(
                             "Asset reimported successfully: " +
                             std::filesystem::path(importSettingsAssetPath)

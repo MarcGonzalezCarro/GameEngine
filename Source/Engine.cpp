@@ -236,7 +236,20 @@ bool Engine::Start()
         {
             LOG("WARNING: Some mesh references could not be resolved");
         }
+
         LOG("DEBUG: ResolveMeshReferences returned");
+
+        // Construir el Octree al cargar la escena.
+        // Es importante hacerlo después de resolver los meshes.
+        LOG("Building startup scene Octree...");
+        scene->RebuildOctree();
+
+        LOG(
+            "Startup Octree created: %s | Objects: %zu",
+            scene->GetOctree().IsCreated() ? "YES" : "NO",
+            scene->GetOctree().GetObjectCount()
+        );
+
         LOG("Startup scene loaded successfully: MainScene");
 
     }
