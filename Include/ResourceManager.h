@@ -69,7 +69,8 @@ public:
 
     bool LoadModelFromLibrary(
         const std::string& modelGUID,
-        const std::string& modelName
+        const std::string& modelName,
+        bool createSceneInstance = true
     );
 
     bool LoadTextureFromLibrary(

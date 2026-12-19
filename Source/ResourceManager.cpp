@@ -1126,9 +1126,12 @@ bool ResourceManager::LoadModel(const char* file_path)
 
 bool ResourceManager::LoadModelFromLibrary(
     const std::string& modelGUID,
-    const std::string& modelName)
+    const std::string& modelName,
+    bool createSceneInstance)
 {
-    LOG("Loading model from Library: %s", modelGUID.c_str());
+    LOG("WARNING: LoadModelFromLibrary CALLED | GUID: %s | Name: '%s'",
+        modelGUID.c_str(),
+        modelName.c_str());
 
     // --------------------------------------------------------
     // VALIDAR GUID
@@ -1146,7 +1149,7 @@ bool ResourceManager::LoadModelFromLibrary(
 
     auto engineScene = Engine::GetInstance().scene;
 
-    if (!engineScene)
+    if (createSceneInstance && !engineScene)
     {
         LOG("ERROR: No active Scene available");
         return false;
@@ -1189,7 +1192,8 @@ bool ResourceManager::LoadModelFromLibrary(
                     return false;
                 }
             }
-
+            LOG("WARNING: Creating model GameObject | Name: '%s'",
+                modelName.c_str());
             // Crear GameObject raíz del modelo.
             GameObject& modelObject =
                 engineScene->CreateGameObject(modelName);
@@ -1304,8 +1308,9 @@ bool ResourceManager::LoadModelFromLibrary(
             LOG("Model already loaded in ResourceManager: %s",
                 modelGUID.c_str());
 
-            // Los meshes ya existen en memoria.
-            // Solo necesitamos crear una nueva instancia en la escena.
+            if (!createSceneInstance)
+                return true;
+
             return InstantiateModel();
         }
     }
@@ -1697,8 +1702,11 @@ bool ResourceManager::LoadModelFromLibrary(
         meshes.size()
     );
 
-    // Crear la instancia del modelo en la escena.
-    return InstantiateModel();
+    // Crear una instancia únicamente cuando se solicite.
+    if (createSceneInstance)
+        return InstantiateModel();
+
+    return true;
 }
 
 
@@ -2086,7 +2094,7 @@ bool ResourceManager::LoadMeshFromLibrary(
 
     if (registered == meshRegistry.end())
     {
-        if (!LoadModelFromLibrary(meshGUID, ""))
+        if (!LoadModelFromLibrary(meshGUID, "", false))
         {
             LOG(
                 "ERROR: Could not load model from Library: %s",

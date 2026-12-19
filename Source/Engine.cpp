@@ -1,7 +1,6 @@
 #include "Engine.h"
 
-#include <iostream>
-
+#include "Module.h"
 #include "Log.h"
 
 #include "Window.h"
@@ -13,9 +12,9 @@
 
 #include <filesystem>
 #include <fstream>
+#include <cstdint>
+#include <SDL3/SDL_timer.h>
 #include <nlohmann/json.hpp>
-//#include "Textures.h"
-//#include "Audio.h"
 
 
 
@@ -220,7 +219,18 @@ bool Engine::Start()
             LOG("ERROR: Could not deserialize startup scene");
             return false;
         }
+        LOG("ROOT OBJECTS AFTER DESERIALIZE: %zu",
+            scene->GetRootObjects().size());
 
+        for (const auto& object : scene->GetRootObjects())
+        {
+            if (object)
+            {
+                LOG("ROOT: Name='%s' UID='%s'",
+                    object->GetName().c_str(),
+                    object->GetUID().c_str());
+            }
+        }
         // Resolver referencias de meshes.
         if (!scene->ResolveMeshReferences(*resourceManager))
         {

@@ -1,8 +1,7 @@
-#include <cstddef>
-#include <stdio.h>
-#include "glad/glad.h"
 #include "Engine.h"
 #include "Log.h"
+#include <cstdlib>
+
 int main()
 {
 	LOG("Engine starting ...");

@@ -619,8 +619,27 @@ bool Scene::ResolveMeshReferences(ResourceManager& resourceManager)
 
             const auto& children = object->GetChildren();
 
-            LOG("DEBUG: GetChildren returned. Count: %zu",
+            LOG("OBJECT '%s' UID='%s' HAS %zu CHILDREN",
+                object->GetName().c_str(),
+                object->GetUID().c_str(),
                 children.size());
+
+            for (size_t i = 0; i < children.size(); ++i)
+            {
+                const auto& child = children[i];
+
+                if (child)
+                {
+                    LOG("  CHILD %zu: Name='%s' UID='%s'",
+                        i,
+                        child->GetName().c_str(),
+                        child->GetUID().c_str());
+                }
+                else
+                {
+                    LOG("  CHILD %zu: NULL", i);
+                }
+            }
 
             for (std::size_t i = 0; i < children.size(); ++i)
             {

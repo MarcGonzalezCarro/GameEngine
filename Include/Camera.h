@@ -1,7 +1,17 @@
 #pragma once
 
 #include <glm/glm.hpp>
-#include <string>
+
+
+enum class CameraMovement
+{
+    FORWARD,
+    BACKWARD,
+    LEFT,
+    RIGHT,
+    UP,
+    DOWN
+};
 
 // ============================================================
 // CLASE CAMERA
@@ -45,7 +55,7 @@ public:
     glm::mat4 GetViewMatrix() const;
 
     void ProcessKeyboard(
-        const std::string& direction,
+        CameraMovement direction,
         float deltaTime,
         bool fast
     );

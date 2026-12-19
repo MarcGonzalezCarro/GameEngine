@@ -2,16 +2,15 @@
 
 #include <memory>
 #include <list>
-#include "Module.h"
+
 #include "Camera.h"
 #include "TimeManager.h"
 
 // Modules
+class Module;
 class Window;
 class Input;
 class Render;
-class Textures;
-class Audio;
 class Scene;
 class Editor;
 class ResourceManager;

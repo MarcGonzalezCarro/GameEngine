@@ -1,0 +1,831 @@
+{
+    "MainCameraUID": "08add63e-1e4e-434d-9d62-50a939ec72b3",
+    "RootObjects": [
+        {
+            "Active": true,
+            "Children": [
+                {
+                    "Active": true,
+                    "Children": [
+                        {
+                            "Active": true,
+                            "Children": [],
+                            "Components": [
+                                {
+                                    "Active": true,
+                                    "Position": [
+                                        0.0,
+                                        0.0,
+                                        0.0
+                                    ],
+                                    "Rotation": [
+                                        0.0,
+                                        0.0,
+                                        0.0
+                                    ],
+                                    "Scale": [
+                                        1.0,
+                                        1.0,
+                                        1.0
+                                    ],
+                                    "Type": "Transform"
+                                },
+                                {
+                                    "Active": true,
+                                    "TextureGUID": "",
+                                    "Type": "Texture"
+                                },
+                                {
+                                    "Active": true,
+                                    "LocalBounds": {
+                                        "Max": [
+                                            35.752403259277344,
+                                            4.70783805847168,
+                                            -14.68736743927002
+                                        ],
+                                        "Min": [
+                                            10.781886100769043,
+                                            1.291321859753225e-05,
+                                            -28.524307250976563
+                                        ],
+                                        "Valid": true
+                                    },
+                                    "MeshGUID": "e6c134fb-0e4b-4f52-acb9-85964fa3ba01",
+                                    "ShowFaceNormals": false,
+                                    "ShowVertexNormals": false,
+                                    "SubMeshIndex": 0,
+                                    "TexturePath": "",
+                                    "Type": "MeshRenderer",
+                                    "UseCheckerboard": false
+                                }
+                            ],
+                            "Name": "City_building_001",
+                            "Static": false,
+                            "UID": "19a5a0f2-8c24-468e-840d-37cce37405b2"
+                        },
+                        {
+                            "Active": true,
+                            "Children": [],
+                            "Components": [
+                                {
+                                    "Active": true,
+                                    "Position": [
+                                        0.0,
+                                        0.0,
+                                        0.0
+                                    ],
+                                    "Rotation": [
+                                        0.0,
+                                        0.0,
+                                        0.0
+                                    ],
+                                    "Scale": [
+                                        1.0,
+                                        1.0,
+                                        1.0
+                                    ],
+                                    "Type": "Transform"
+                                },
+                                {
+                                    "Active": true,
+                                    "TextureGUID": "",
+                                    "Type": "Texture"
+                                },
+                                {
+                                    "Active": true,
+                                    "LocalBounds": {
+                                        "Max": [
+                                            17.448406219482422,
+                                            9.851798057556152,
+                                            45.89598083496094
+                                        ],
+                                        "Min": [
+                                            -46.328861236572266,
+                                            -0.003617876209318638,
+                                            26.583471298217773
+                                        ],
+                                        "Valid": true
+                                    },
+                                    "MeshGUID": "e6c134fb-0e4b-4f52-acb9-85964fa3ba01",
+                                    "ShowFaceNormals": false,
+                                    "ShowVertexNormals": false,
+                                    "SubMeshIndex": 1,
+                                    "TexturePath": "",
+                                    "Type": "MeshRenderer",
+                                    "UseCheckerboard": false
+                                }
+                            ],
+                            "Name": "City_building_028",
+                            "Static": false,
+                            "UID": "eb629d3d-a580-4568-a02e-d3d802861240"
+                        },
+                        {
+                            "Active": true,
+                            "Children": [],
+                            "Components": [
+                                {
+                                    "Active": true,
+                                    "Position": [
+                                        0.0,
+                                        0.0,
+                                        0.0
+                                    ],
+                                    "Rotation": [
+                                        0.0,
+                                        0.0,
+                                        0.0
+                                    ],
+                                    "Scale": [
+                                        1.0,
+                                        1.0,
+                                        1.0
+                                    ],
+                                    "Type": "Transform"
+                                },
+                                {
+                                    "Active": true,
+                                    "TextureGUID": "",
+                                    "Type": "Texture"
+                                },
+                                {
+                                    "Active": true,
+                                    "LocalBounds": {
+                                        "Max": [
+                                            47.601036071777344,
+                                            8.290950775146484,
+                                            42.44465637207031
+                                        ],
+                                        "Min": [
+                                            -46.86734390258789,
+                                            -0.018112367019057274,
+                                            9.972688674926758
+                                        ],
+                                        "Valid": true
+                                    },
+                                    "MeshGUID": "e6c134fb-0e4b-4f52-acb9-85964fa3ba01",
+                                    "ShowFaceNormals": false,
+                                    "ShowVertexNormals": false,
+                                    "SubMeshIndex": 2,
+                                    "TexturePath": "",
+                                    "Type": "MeshRenderer",
+                                    "UseCheckerboard": false
+                                }
+                            ],
+                            "Name": "City_building_022",
+                            "Static": false,
+                            "UID": "533159d9-e812-4c46-a823-df4ee66e0865"
+                        },
+                        {
+                            "Active": true,
+                            "Children": [],
+                            "Components": [
+                                {
+                                    "Active": true,
+                                    "Position": [
+                                        0.0,
+                                        0.0,
+                                        0.0
+                                    ],
+                                    "Rotation": [
+                                        0.0,
+                                        0.0,
+                                        0.0
+                                    ],
+                                    "Scale": [
+                                        1.0,
+                                        1.0,
+                                        1.0
+                                    ],
+                                    "Type": "Transform"
+                                },
+                                {
+                                    "Active": true,
+                                    "TextureGUID": "",
+                                    "Type": "Texture"
+                                },
+                                {
+                                    "Active": true,
+                                    "LocalBounds": {
+                                        "Max": [
+                                            -26.807512283325195,
+                                            7.291561603546143,
+                                            -27.550662994384766
+                                        ],
+                                        "Min": [
+                                            -46.696876525878906,
+                                            0.00036653323331847787,
+                                            -46.77924346923828
+                                        ],
+                                        "Valid": true
+                                    },
+                                    "MeshGUID": "e6c134fb-0e4b-4f52-acb9-85964fa3ba01",
+                                    "ShowFaceNormals": false,
+                                    "ShowVertexNormals": false,
+                                    "SubMeshIndex": 3,
+                                    "TexturePath": "",
+                                    "Type": "MeshRenderer",
+                                    "UseCheckerboard": false
+                                }
+                            ],
+                            "Name": "City_building_013",
+                            "Static": false,
+                            "UID": "2396fb44-54fe-45d9-bcc6-5cca6f7b2005"
+                        },
+                        {
+                            "Active": true,
+                            "Children": [],
+                            "Components": [
+                                {
+                                    "Active": true,
+                                    "Position": [
+                                        0.0,
+                                        0.0,
+                                        0.0
+                                    ],
+                                    "Rotation": [
+                                        0.0,
+                                        0.0,
+                                        0.0
+                                    ],
+                                    "Scale": [
+                                        1.0,
+                                        1.0,
+                                        1.0
+                                    ],
+                                    "Type": "Transform"
+                                },
+                                {
+                                    "Active": true,
+                                    "TextureGUID": "",
+                                    "Type": "Texture"
+                                },
+                                {
+                                    "Active": true,
+                                    "LocalBounds": {
+                                        "Max": [
+                                            -14.482353210449219,
+                                            5.900142192840576,
+                                            -14.599141120910645
+                                        ],
+                                        "Min": [
+                                            -48.35506057739258,
+                                            -0.005405484698712826,
+                                            -38.476688385009766
+                                        ],
+                                        "Valid": true
+                                    },
+                                    "MeshGUID": "e6c134fb-0e4b-4f52-acb9-85964fa3ba01",
+                                    "ShowFaceNormals": false,
+                                    "ShowVertexNormals": false,
+                                    "SubMeshIndex": 4,
+                                    "TexturePath": "",
+                                    "Type": "MeshRenderer",
+                                    "UseCheckerboard": false
+                                }
+                            ],
+                            "Name": "City_building_004",
+                            "Static": false,
+                            "UID": "281b4d84-a74d-4e70-a327-1ac5738c8eb6"
+                        },
+                        {
+                            "Active": true,
+                            "Children": [],
+                            "Components": [
+                                {
+                                    "Active": true,
+                                    "Position": [
+                                        0.0,
+                                        0.0,
+                                        0.0
+                                    ],
+                                    "Rotation": [
+                                        0.0,
+                                        0.0,
+                                        0.0
+                                    ],
+                                    "Scale": [
+                                        1.0,
+                                        1.0,
+                                        1.0
+                                    ],
+                                    "Type": "Transform"
+                                },
+                                {
+                                    "Active": true,
+                                    "TextureGUID": "",
+                                    "Type": "Texture"
+                                },
+                                {
+                                    "Active": true,
+                                    "LocalBounds": {
+                                        "Max": [
+                                            17.84881019592285,
+                                            0.08458856493234634,
+                                            18.49831771850586
+                                        ],
+                                        "Min": [
+                                            -22.20157814025879,
+                                            -1.0365079641342163,
+                                            -21.55206871032715
+                                        ],
+                                        "Valid": true
+                                    },
+                                    "MeshGUID": "e6c134fb-0e4b-4f52-acb9-85964fa3ba01",
+                                    "ShowFaceNormals": false,
+                                    "ShowVertexNormals": false,
+                                    "SubMeshIndex": 5,
+                                    "TexturePath": "",
+                                    "Type": "MeshRenderer",
+                                    "UseCheckerboard": false
+                                }
+                            ],
+                            "Name": "Object010",
+                            "Static": false,
+                            "UID": "d57aaf84-4414-46b2-b6b1-502c3684b05e"
+                        },
+                        {
+                            "Active": true,
+                            "Children": [],
+                            "Components": [
+                                {
+                                    "Active": true,
+                                    "Position": [
+                                        0.0,
+                                        0.0,
+                                        0.0
+                                    ],
+                                    "Rotation": [
+                                        0.0,
+                                        0.0,
+                                        0.0
+                                    ],
+                                    "Scale": [
+                                        1.0,
+                                        1.0,
+                                        1.0
+                                    ],
+                                    "Type": "Transform"
+                                },
+                                {
+                                    "Active": true,
+                                    "TextureGUID": "",
+                                    "Type": "Texture"
+                                },
+                                {
+                                    "Active": true,
+                                    "LocalBounds": {
+                                        "Max": [
+                                            43.58252716064453,
+                                            3.4322831630706787,
+                                            -14.740628242492676
+                                        ],
+                                        "Min": [
+                                            -24.102968215942383,
+                                            -0.08079766482114792,
+                                            -45.663360595703125
+                                        ],
+                                        "Valid": true
+                                    },
+                                    "MeshGUID": "e6c134fb-0e4b-4f52-acb9-85964fa3ba01",
+                                    "ShowFaceNormals": false,
+                                    "ShowVertexNormals": false,
+                                    "SubMeshIndex": 6,
+                                    "TexturePath": "",
+                                    "Type": "MeshRenderer",
+                                    "UseCheckerboard": false
+                                }
+                            ],
+                            "Name": "City_building_008",
+                            "Static": false,
+                            "UID": "7151dde1-25ee-4b9c-b2a1-daaffe24b2b8"
+                        },
+                        {
+                            "Active": true,
+                            "Children": [],
+                            "Components": [
+                                {
+                                    "Active": true,
+                                    "Position": [
+                                        0.0,
+                                        0.0,
+                                        0.0
+                                    ],
+                                    "Rotation": [
+                                        0.0,
+                                        0.0,
+                                        0.0
+                                    ],
+                                    "Scale": [
+                                        1.0,
+                                        1.0,
+                                        1.0
+                                    ],
+                                    "Type": "Transform"
+                                },
+                                {
+                                    "Active": true,
+                                    "TextureGUID": "",
+                                    "Type": "Texture"
+                                },
+                                {
+                                    "Active": true,
+                                    "LocalBounds": {
+                                        "Max": [
+                                            47.163143157958984,
+                                            4.787868022918701,
+                                            -29.19942855834961
+                                        ],
+                                        "Min": [
+                                            10.925069808959961,
+                                            -0.002403315855190158,
+                                            -45.787147521972656
+                                        ],
+                                        "Valid": true
+                                    },
+                                    "MeshGUID": "e6c134fb-0e4b-4f52-acb9-85964fa3ba01",
+                                    "ShowFaceNormals": false,
+                                    "ShowVertexNormals": false,
+                                    "SubMeshIndex": 7,
+                                    "TexturePath": "",
+                                    "Type": "MeshRenderer",
+                                    "UseCheckerboard": false
+                                }
+                            ],
+                            "Name": "City_building_007",
+                            "Static": false,
+                            "UID": "9d997351-aca5-4c2c-bda8-5c0e8742dc6a"
+                        },
+                        {
+                            "Active": true,
+                            "Children": [],
+                            "Components": [
+                                {
+                                    "Active": true,
+                                    "Position": [
+                                        0.0,
+                                        0.0,
+                                        0.0
+                                    ],
+                                    "Rotation": [
+                                        0.0,
+                                        0.0,
+                                        0.0
+                                    ],
+                                    "Scale": [
+                                        1.0,
+                                        1.0,
+                                        1.0
+                                    ],
+                                    "Type": "Transform"
+                                },
+                                {
+                                    "Active": true,
+                                    "TextureGUID": "",
+                                    "Type": "Texture"
+                                },
+                                {
+                                    "Active": true,
+                                    "LocalBounds": {
+                                        "Max": [
+                                            40.94618225097656,
+                                            0.8189620971679688,
+                                            45.29979705810547
+                                        ],
+                                        "Min": [
+                                            21.840110778808594,
+                                            -0.0008899066597223282,
+                                            33.00764465332031
+                                        ],
+                                        "Valid": true
+                                    },
+                                    "MeshGUID": "e6c134fb-0e4b-4f52-acb9-85964fa3ba01",
+                                    "ShowFaceNormals": false,
+                                    "ShowVertexNormals": false,
+                                    "SubMeshIndex": 8,
+                                    "TexturePath": "",
+                                    "Type": "MeshRenderer",
+                                    "UseCheckerboard": false
+                                }
+                            ],
+                            "Name": "City_building_010",
+                            "Static": false,
+                            "UID": "baf4e93c-9f95-4763-87a9-0d4e10c72935"
+                        },
+                        {
+                            "Active": true,
+                            "Children": [],
+                            "Components": [
+                                {
+                                    "Active": true,
+                                    "Position": [
+                                        0.0,
+                                        0.0,
+                                        0.0
+                                    ],
+                                    "Rotation": [
+                                        0.0,
+                                        0.0,
+                                        0.0
+                                    ],
+                                    "Scale": [
+                                        1.0,
+                                        1.0,
+                                        1.0
+                                    ],
+                                    "Type": "Transform"
+                                },
+                                {
+                                    "Active": true,
+                                    "TextureGUID": "",
+                                    "Type": "Texture"
+                                },
+                                {
+                                    "Active": true,
+                                    "LocalBounds": {
+                                        "Max": [
+                                            47.768898010253906,
+                                            10.213582038879395,
+                                            45.5100212097168
+                                        ],
+                                        "Min": [
+                                            21.645193099975586,
+                                            -0.00274150469340384,
+                                            32.797420501708984
+                                        ],
+                                        "Valid": true
+                                    },
+                                    "MeshGUID": "e6c134fb-0e4b-4f52-acb9-85964fa3ba01",
+                                    "ShowFaceNormals": false,
+                                    "ShowVertexNormals": false,
+                                    "SubMeshIndex": 9,
+                                    "TexturePath": "",
+                                    "Type": "MeshRenderer",
+                                    "UseCheckerboard": false
+                                }
+                            ],
+                            "Name": "City_building_010",
+                            "Static": false,
+                            "UID": "d9c5aaf9-9f2c-4894-b033-3eb71519cea7"
+                        },
+                        {
+                            "Active": true,
+                            "Children": [],
+                            "Components": [
+                                {
+                                    "Active": true,
+                                    "Position": [
+                                        0.0,
+                                        0.0,
+                                        0.0
+                                    ],
+                                    "Rotation": [
+                                        0.0,
+                                        0.0,
+                                        0.0
+                                    ],
+                                    "Scale": [
+                                        1.0,
+                                        1.0,
+                                        1.0
+                                    ],
+                                    "Type": "Transform"
+                                },
+                                {
+                                    "Active": true,
+                                    "TextureGUID": "",
+                                    "Type": "Texture"
+                                },
+                                {
+                                    "Active": true,
+                                    "LocalBounds": {
+                                        "Max": [
+                                            48.330055236816406,
+                                            2.058639211099944e-06,
+                                            47.07014465332031
+                                        ],
+                                        "Min": [
+                                            -48.38726043701172,
+                                            -2.058639211099944e-06,
+                                            -47.12220764160156
+                                        ],
+                                        "Valid": true
+                                    },
+                                    "MeshGUID": "e6c134fb-0e4b-4f52-acb9-85964fa3ba01",
+                                    "ShowFaceNormals": false,
+                                    "ShowVertexNormals": false,
+                                    "SubMeshIndex": 10,
+                                    "TexturePath": "",
+                                    "Type": "MeshRenderer",
+                                    "UseCheckerboard": false
+                                }
+                            ],
+                            "Name": "Plane001",
+                            "Static": false,
+                            "UID": "3622fc9e-5233-41ea-a700-8205fa43f85a"
+                        },
+                        {
+                            "Active": true,
+                            "Children": [],
+                            "Components": [
+                                {
+                                    "Active": true,
+                                    "Position": [
+                                        0.0,
+                                        0.0,
+                                        0.0
+                                    ],
+                                    "Rotation": [
+                                        0.0,
+                                        0.0,
+                                        0.0
+                                    ],
+                                    "Scale": [
+                                        1.0,
+                                        1.0,
+                                        1.0
+                                    ],
+                                    "Type": "Transform"
+                                },
+                                {
+                                    "Active": true,
+                                    "TextureGUID": "",
+                                    "Type": "Texture"
+                                },
+                                {
+                                    "Active": true,
+                                    "LocalBounds": {
+                                        "Max": [
+                                            47.92019271850586,
+                                            0.068779855966568,
+                                            47.24893569946289
+                                        ],
+                                        "Min": [
+                                            -48.530704498291016,
+                                            -1.0365092754364014,
+                                            -47.08478546142578
+                                        ],
+                                        "Valid": true
+                                    },
+                                    "MeshGUID": "e6c134fb-0e4b-4f52-acb9-85964fa3ba01",
+                                    "ShowFaceNormals": false,
+                                    "ShowVertexNormals": false,
+                                    "SubMeshIndex": 11,
+                                    "TexturePath": "",
+                                    "Type": "MeshRenderer",
+                                    "UseCheckerboard": false
+                                }
+                            ],
+                            "Name": "Line002",
+                            "Static": false,
+                            "UID": "89040a65-bcba-42ec-9103-9fda2176dcdc"
+                        }
+                    ],
+                    "Components": [
+                        {
+                            "Active": true,
+                            "Position": [
+                                0.0,
+                                0.0,
+                                0.0
+                            ],
+                            "Rotation": [
+                                0.0,
+                                0.0,
+                                0.0
+                            ],
+                            "Scale": [
+                                1.0,
+                                1.0,
+                                1.0
+                            ],
+                            "Type": "Transform"
+                        },
+                        {
+                            "Active": true,
+                            "TextureGUID": "",
+                            "Type": "Texture"
+                        }
+                    ],
+                    "Name": "street2",
+                    "Static": false,
+                    "UID": "b8e88b3c-e1da-4be6-9659-a8c300ad8365"
+                },
+                {
+                    "Active": true,
+                    "Children": [],
+                    "Components": [
+                        {
+                            "Active": true,
+                            "Position": [
+                                0.0,
+                                64.0999984741211,
+                                0.0
+                            ],
+                            "Rotation": [
+                                90.0,
+                                0.0,
+                                0.0
+                            ],
+                            "Scale": [
+                                1.0,
+                                1.0,
+                                1.0
+                            ],
+                            "Type": "Transform"
+                        },
+                        {
+                            "Active": true,
+                            "TextureGUID": "",
+                            "Type": "Texture"
+                        },
+                        {
+                            "Active": true,
+                            "FarPlane": 1000.0,
+                            "FrustumCulling": true,
+                            "HorizontalFOV": 90.0,
+                            "NearPlane": 0.10000000149011612,
+                            "ShowAABBs": false,
+                            "ShowFrustum": false,
+                            "Type": "Camera"
+                        }
+                    ],
+                    "Name": "MainCamera",
+                    "Static": false,
+                    "UID": "08add63e-1e4e-434d-9d62-50a939ec72b3"
+                },
+                {
+                    "Active": true,
+                    "Children": [],
+                    "Components": [
+                        {
+                            "Active": true,
+                            "Position": [
+                                0.0,
+                                27.0,
+                                88.9000015258789
+                            ],
+                            "Rotation": [
+                                14.5,
+                                180.0,
+                                0.0
+                            ],
+                            "Scale": [
+                                1.0,
+                                1.0,
+                                1.0
+                            ],
+                            "Type": "Transform"
+                        },
+                        {
+                            "Active": true,
+                            "TextureGUID": "",
+                            "Type": "Texture"
+                        },
+                        {
+                            "Active": true,
+                            "FarPlane": 1000.0,
+                            "FrustumCulling": true,
+                            "HorizontalFOV": 90.0,
+                            "NearPlane": 0.10000000149011612,
+                            "ShowAABBs": false,
+                            "ShowFrustum": false,
+                            "Type": "Camera"
+                        }
+                    ],
+                    "Name": "Camera2",
+                    "Static": false,
+                    "UID": "570411d6-47ea-4ef7-a97d-eda4629ac0be"
+                }
+            ],
+            "Components": [
+                {
+                    "Active": true,
+                    "Position": [
+                        0.0,
+                        0.0,
+                        0.0
+                    ],
+                    "Rotation": [
+                        0.0,
+                        0.0,
+                        0.0
+                    ],
+                    "Scale": [
+                        1.0,
+                        1.0,
+                        1.0
+                    ],
+                    "Type": "Transform"
+                },
+                {
+                    "Active": true,
+                    "TextureGUID": "",
+                    "Type": "Texture"
+                }
+            ],
+            "Name": "Scene",
+            "Static": false,
+            "UID": "4a6c8367-115f-46c3-b9b9-36ad1567ada1"
+        }
+    ]
+}

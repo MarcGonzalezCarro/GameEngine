@@ -1145,25 +1145,32 @@ bool Editor::Update(float dt)
     {
         camera.ClearOrbitTarget();
 
-        if (!io.WantTextInput)
+        if (sceneFocused &&
+            sceneHovered &&
+            rightMouse)
         {
-            if (ImGui::IsKeyDown(ImGuiKey_W))
-                camera.ProcessKeyboard("FORWARD", dt, shiftPressed);
+            camera.ClearOrbitTarget();
 
-            if (ImGui::IsKeyDown(ImGuiKey_S))
-                camera.ProcessKeyboard("BACKWARD", dt, shiftPressed);
+            if (!io.WantTextInput)
+            {
+                if (ImGui::IsKeyDown(ImGuiKey_W))
+                    camera.ProcessKeyboard(CameraMovement::FORWARD, dt, shiftPressed);
 
-            if (ImGui::IsKeyDown(ImGuiKey_A))
-                camera.ProcessKeyboard("LEFT", dt, shiftPressed);
+                if (ImGui::IsKeyDown(ImGuiKey_S))
+                    camera.ProcessKeyboard(CameraMovement::BACKWARD, dt, shiftPressed);
 
-            if (ImGui::IsKeyDown(ImGuiKey_D))
-                camera.ProcessKeyboard("RIGHT", dt, shiftPressed);
+                if (ImGui::IsKeyDown(ImGuiKey_A))
+                    camera.ProcessKeyboard(CameraMovement::LEFT, dt, shiftPressed);
 
-            if (ImGui::IsKeyDown(ImGuiKey_E))
-                camera.ProcessKeyboard("UP", dt, shiftPressed);
+                if (ImGui::IsKeyDown(ImGuiKey_D))
+                    camera.ProcessKeyboard(CameraMovement::RIGHT, dt, shiftPressed);
 
-            if (ImGui::IsKeyDown(ImGuiKey_Q))
-                camera.ProcessKeyboard("DOWN", dt, shiftPressed);
+                if (ImGui::IsKeyDown(ImGuiKey_E))
+                    camera.ProcessKeyboard(CameraMovement::UP, dt, shiftPressed);
+
+                if (ImGui::IsKeyDown(ImGuiKey_Q))
+                    camera.ProcessKeyboard(CameraMovement::DOWN, dt, shiftPressed);
+            }
         }
 
         // Rotación con el ratón.
@@ -4745,17 +4752,6 @@ void Editor::DrawConfiguration()
 
         ImGui::Separator();
 
-        // DEPTH TEST
-        static bool depthTest = true;
-
-        if (ImGui::Checkbox("Depth Test", &depthTest))
-        {
-            if (depthTest)
-                glEnable(GL_DEPTH_TEST);
-            else
-                glDisable(GL_DEPTH_TEST);
-        }
-
         // FACE CULLING
         static bool faceCulling = true;
 
@@ -4854,28 +4850,6 @@ void Editor::DrawConfiguration()
                 GL_FRONT_AND_BACK,
                 wireframe ? GL_LINE : GL_FILL
             );
-        }
-
-        // SCISSOR TEST
-        static bool scissorTest = false;
-
-        if (ImGui::Checkbox("Scissor Test", &scissorTest))
-        {
-            if (scissorTest)
-                glEnable(GL_SCISSOR_TEST);
-            else
-                glDisable(GL_SCISSOR_TEST);
-        }
-
-        // STENCIL TEST
-        static bool stencilTest = false;
-
-        if (ImGui::Checkbox("Stencil Test", &stencilTest))
-        {
-            if (stencilTest)
-                glEnable(GL_STENCIL_TEST);
-            else
-                glDisable(GL_STENCIL_TEST);
         }
 
         ImGui::Separator();

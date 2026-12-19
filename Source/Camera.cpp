@@ -64,7 +64,7 @@ glm::mat4 Camera::GetViewMatrix() const
 // ============================================================
 
 void Camera::ProcessKeyboard(
-    const std::string& direction,
+    CameraMovement direction,
     float deltaTime,
     bool fast
 )
@@ -76,23 +76,32 @@ void Camera::ProcessKeyboard(
 
     const float velocity = speed * deltaTime;
 
-    if (direction == "FORWARD")
+    switch (direction)
+    {
+    case CameraMovement::FORWARD:
         position += front * velocity;
+        break;
 
-    if (direction == "BACKWARD")
+    case CameraMovement::BACKWARD:
         position -= front * velocity;
+        break;
 
-    if (direction == "LEFT")
+    case CameraMovement::LEFT:
         position -= right * velocity;
+        break;
 
-    if (direction == "RIGHT")
+    case CameraMovement::RIGHT:
         position += right * velocity;
+        break;
 
-    if (direction == "UP")
+    case CameraMovement::UP:
         position += worldUp * velocity;
+        break;
 
-    if (direction == "DOWN")
+    case CameraMovement::DOWN:
         position -= worldUp * velocity;
+        break;
+    }
 }
 
 // ============================================================
