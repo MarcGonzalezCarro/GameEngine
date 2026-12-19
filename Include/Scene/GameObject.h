@@ -49,6 +49,9 @@ public:
     // Búsqueda de componentes
     Component* GetComponent(ComponentType type);
 
+    // Gestión de componentes
+    bool RemoveComponent(Component* component);
+
     // Gestión de objetos
     bool RemoveChild(GameObject* child);
     

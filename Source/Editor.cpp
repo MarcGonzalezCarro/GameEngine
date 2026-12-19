@@ -5279,15 +5279,31 @@ void Editor::DrawInspector()
         }
     }
 
+
     // ========================================================
-    // CAMERA COMPONENT
+    // ADD COMPONENTS
     // ========================================================
+
+    if (selectedObject->GetComponent(ComponentType::MeshRenderer) == nullptr)
+    {
+        if (ImGui::Button("Add Mesh Renderer"))
+        {
+            selectedObject->CreateComponent(ComponentType::MeshRenderer);
+        }
+    }
+
+    ImGui::SameLine();
 
     if (ImGui::Button("Add Camera Component"))
     {
         selectedObject->CreateComponent(ComponentType::Camera);
     }
 
+    // ========================================================
+    // CAMERA COMPONENTS
+    // ========================================================
+
+    Component* cameraToRemove = nullptr;
     int cameraIndex = 0;
 
     for (const auto& component : selectedObject->GetComponents())
@@ -5298,80 +5314,99 @@ void Editor::DrawInspector()
             continue;
         }
 
-        auto* camera =
-            static_cast<CameraComponent*>(component.get());
+        auto* camera = static_cast<CameraComponent*>(component.get());
 
         ImGui::PushID(cameraIndex++);
 
+        // Botón para eliminar esta cámara.
+        if (ImGui::Button("Remove Camera"))
+        {
+            cameraToRemove = component.get();
+        }
+
+        // Desplegable de la cámara.
         if (ImGui::CollapsingHeader("Camera"))
         {
-            float horizontalFOV = camera->GetHorizontalFOV();
-
-            if (ImGui::DragFloat(
-                "Horizontal FOV",
-                &horizontalFOV,
-                0.5f,
-                1.0f,
-                179.0f))
+            if (cameraToRemove != component.get())
             {
-                camera->SetHorizontalFOV(horizontalFOV);
+                float horizontalFOV = camera->GetHorizontalFOV();
+
+                if (ImGui::DragFloat(
+                    "Horizontal FOV",
+                    &horizontalFOV,
+                    0.5f,
+                    1.0f,
+                    179.0f))
+                {
+                    camera->SetHorizontalFOV(horizontalFOV);
+                }
+
+                float nearPlane = camera->GetNearPlane();
+
+                if (ImGui::DragFloat(
+                    "Near Plane",
+                    &nearPlane,
+                    0.01f,
+                    0.001f,
+                    camera->GetFarPlane() - 0.001f))
+                {
+                    camera->SetNearPlane(nearPlane);
+                }
+
+                float farPlane = camera->GetFarPlane();
+
+                if (ImGui::DragFloat(
+                    "Far Plane",
+                    &farPlane,
+                    1.0f,
+                    camera->GetNearPlane() + 0.001f,
+                    100000.0f))
+                {
+                    camera->SetFarPlane(farPlane);
+                }
+
+                bool culling = camera->IsFrustumCullingEnabled();
+
+                if (ImGui::Checkbox("Frustum Culling", &culling))
+                {
+                    camera->SetFrustumCullingEnabled(culling);
+                }
+
+                ImGui::Separator();
+
+                ImGui::TextDisabled("Camera direction: +Z");
             }
-
-            float nearPlane = camera->GetNearPlane();
-
-            if (ImGui::DragFloat(
-                "Near Plane",
-                &nearPlane,
-                0.01f,
-                0.001f,
-                camera->GetFarPlane() - 0.001f))
-            {
-                camera->SetNearPlane(nearPlane);
-            }
-
-            float farPlane = camera->GetFarPlane();
-
-            if (ImGui::DragFloat(
-                "Far Plane",
-                &farPlane,
-                1.0f,
-                camera->GetNearPlane() + 0.001f,
-                100000.0f))
-            {
-                camera->SetFarPlane(farPlane);
-            }
-
-            bool culling = camera->IsFrustumCullingEnabled();
-
-            if (ImGui::Checkbox(
-                "Frustum Culling",
-                &culling))
-            {
-                camera->SetFrustumCullingEnabled(culling);
-            }
-
-            ImGui::Separator();
-
-            ImGui::TextDisabled("Camera direction: +Z");
         }
 
         ImGui::PopID();
     }
 
+    // Eliminar después del bucle para no invalidar el iterador.
+    if (cameraToRemove != nullptr)
+    {
+        selectedObject->RemoveComponent(cameraToRemove);
+    }
     // ========================================================
     // MESH RENDERER
     // ========================================================
 
     Component* renderer =
-        selectedObject->GetComponent(
-            ComponentType::MeshRenderer
-        );
+        selectedObject->GetComponent(ComponentType::MeshRenderer);
 
     if (renderer != nullptr)
     {
-        if (ImGui::CollapsingHeader(
-            "Mesh Renderer",
-            ImGuiTreeNodeFlags_DefaultOpen))
+        // Botón para eliminar el componente.
+        if (ImGui::Button("Remove Mesh Renderer"))
+        {
+            selectedObject->RemoveComponent(renderer);
+            renderer = nullptr;
+        }
+
+        // Solo mostramos el desplegable si el componente sigue existiendo.
+        if (renderer != nullptr &&
+            ImGui::CollapsingHeader(
+                "Mesh Renderer",
+                ImGuiTreeNodeFlags_DefaultOpen))
         {
             auto* meshRenderer =
                 static_cast<MeshRenderer*>(renderer);
@@ -5455,6 +5490,8 @@ void Editor::DrawInspector()
             }
         }
     }
+      
+
 
     // ========================================================
     // TEXTURE

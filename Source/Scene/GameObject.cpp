@@ -12,6 +12,7 @@
 #include <iomanip>
 #include <random>
 #include <sstream>
+#include <algorithm>
 
 // ============================================================
 // CONSTRUCTOR
@@ -745,4 +746,38 @@ void GameObject::UpdateWorldAABB()
 {
     UpdateWorldAABBRecursive();
     UpdateAncestorsAABB();
+}
+
+// ============================================================
+// REMOVE COMPONENT
+// ============================================================
+
+bool GameObject::RemoveComponent(Component* component)
+{
+    if (component == nullptr)
+        return false;
+
+    const ComponentType type = component->GetType();
+
+    if (type == ComponentType::Transform)
+        return false;
+
+    auto it = std::find_if(
+        components.begin(),
+        components.end(),
+        [component](const std::unique_ptr<Component>& current)
+        {
+            return current.get() == component;
+        }
+    );
+
+    if (it == components.end())
+        return false;
+
+    components.erase(it);
+
+    if (type == ComponentType::MeshRenderer)
+        UpdateWorldAABB();
+
+    return true;
 }
