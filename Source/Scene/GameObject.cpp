@@ -297,31 +297,14 @@ void GameObject::CopyComponentsTo(GameObject& target)
             auto* destination =
                 static_cast<MeshRenderer*>(&newComponent);
 
-            // Referencia persistente al recurso.
             destination->SetModelReference(
                 source->GetModelGUID(),
                 source->GetSubMeshIndex()
             );
 
-            // Índice temporal: lo mantenemos de momento
-            // para no romper el renderizado actual.
             destination->SetMeshIndex(source->GetMeshIndex());
             destination->SetLocalBounds(source->GetLocalBounds());
 
-            // Textura personalizada.
-            // Textura personalizada: copiar referencia mediante GUID.
-            if (source->HasTextureOverride())
-            {
-                destination->SetTextureGUID(
-                    source->GetTextureGUID()
-                );
-            }
-            else
-            {
-                destination->ClearTextureOverride();
-            }
-
-            // Opciones de visualización.
             destination->SetShowFaceNormals(
                 source->GetShowFaceNormals()
             );
@@ -334,7 +317,26 @@ void GameObject::CopyComponentsTo(GameObject& target)
                 source->GetUseCheckerboard()
             );
 
-            // Estado del componente.
+            destination->SetActive(source->IsActive());
+
+            break;
+        }
+
+        case ComponentType::Texture:
+        {
+            auto* source =
+                static_cast<TextureComponent*>(component.get());
+
+            auto& newComponent =
+                target.CreateComponent(ComponentType::Texture);
+
+            auto* destination =
+                static_cast<TextureComponent*>(&newComponent);
+
+            destination->SetTextureGUID(
+                source->GetTextureGUID()
+            );
+
             destination->SetActive(source->IsActive());
 
             break;
@@ -348,6 +350,7 @@ void GameObject::CopyComponentsTo(GameObject& target)
 
             break;
         }
+
         default:
             break;
         }
@@ -678,6 +681,13 @@ const AABB& GameObject::GetWorldAABB() const
 void GameObject::SetStatic(bool value)
 {
     isStatic = value;
+
+    // Propagar el estado Static a todos los hijos.
+    for (auto& child : children)
+    {
+        if (child)
+            child->SetStatic(value);
+    }
 }
 
 // ============================================================

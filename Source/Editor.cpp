@@ -1254,6 +1254,16 @@ bool Editor::PostUpdate()
     if (showInspector)
         DrawInspector();
 
+    auto& engine = Engine::GetInstance();
+
+    if (engine.resourceManager && engine.scene)
+    {
+        engine.resourceManager->RebuildResourceReferences(*engine.scene);
+    }
+
+    if (showResourceManager)
+        DrawResourceManager();
+
     if (showConsole)
         DrawConsole();
 
@@ -1272,8 +1282,6 @@ bool Editor::PostUpdate()
     // ----------------------------------------------------
     // ACTUALIZAR SELECTION HIGHLIGHT
     // ----------------------------------------------------
-
-    auto& engine = Engine::GetInstance();
 
     if (engine.render != nullptr)
     {
@@ -1489,6 +1497,7 @@ void Editor::DrawMainMenu()
             ImGui::MenuItem("Inspector", nullptr, &showInspector);
             ImGui::MenuItem("Project", nullptr, &showProject);
             ImGui::MenuItem("Console", nullptr, &showConsole);
+            ImGui::MenuItem("Resource Manager", nullptr, &showResourceManager);
 
             ImGui::Separator();
 
@@ -5273,6 +5282,16 @@ void Editor::DrawInspector()
         selectedObject->CreateComponent(ComponentType::Camera);
     }
 
+    ImGui::SameLine();
+
+    if (selectedObject->GetComponent(ComponentType::Texture) == nullptr)
+    {
+        if (ImGui::Button("Add Texture Component"))
+        {
+            selectedObject->CreateComponent(ComponentType::Texture);
+        }
+    }
+
     // ========================================================
     // CAMERA COMPONENTS
     // ========================================================
@@ -5385,6 +5404,277 @@ void Editor::DrawInspector()
             auto* meshRenderer =
                 static_cast<MeshRenderer*>(renderer);
             // ========================================
+            // MESH SELECTION
+            // ========================================
+
+            auto& engine = Engine::GetInstance();
+
+            if (engine.resourceManager != nullptr)
+            {
+                auto& resourceManager = *engine.resourceManager;
+                auto& assetDatabase = resourceManager.GetAssetDatabase();
+
+                // ------------------------------------
+                // FUNCIÓN PARA ASIGNAR UN SUBMESH
+                // ------------------------------------
+
+                auto AssignSubmesh =
+                    [&](const std::string& guid, std::size_t subMeshIndex) -> bool
+                    {
+                        std::size_t meshIndex = 0;
+
+                        // Cargar el mesh desde Library sin instanciar
+                        // ningún GameObject adicional.
+                        if (!resourceManager.LoadMeshFromLibrary(
+                            guid,
+                            subMeshIndex,
+                            meshIndex))
+                        {
+                            LOG("ERROR: Could not load selected submesh");
+                            return false;
+                        }
+
+                        const Mesh* mesh =
+                            resourceManager.GetMesh(guid, subMeshIndex);
+
+                        if (mesh == nullptr)
+                            return false;
+
+                        // Calcular los bounds locales.
+                        AABB localBounds;
+                        localBounds.Clear();
+
+                        if (mesh->vertices != nullptr &&
+                            mesh->num_vertices > 0)
+                        {
+                            for (GLuint i = 0; i < mesh->num_vertices; ++i)
+                            {
+                                const std::size_t offset =
+                                    static_cast<std::size_t>(i) * 5;
+
+                                glm::vec3 position(
+                                    mesh->vertices[offset],
+                                    mesh->vertices[offset + 1],
+                                    mesh->vertices[offset + 2]
+                                );
+
+                                localBounds.Encapsulate(position);
+                            }
+                        }
+
+                        // Actualizar el MeshRenderer existente.
+                        meshRenderer->SetModelReference(
+                            guid,
+                            subMeshIndex
+                        );
+
+                        meshRenderer->SetMeshIndex(meshIndex);
+                        meshRenderer->SetLocalBounds(localBounds);
+
+                        selectedObject->UpdateWorldAABBRecursive();
+                        selectedObject->UpdateAncestorsAABB();
+
+                        LOG(
+                            "Mesh assigned: GUID %s | Submesh %zu | Index %zu",
+                            guid.c_str(),
+                            subMeshIndex,
+                            meshIndex
+                        );
+
+                        return true;
+                    };
+
+                // ------------------------------------
+                // MODEL SELECTOR
+                // ------------------------------------
+
+                const std::string currentGUID =
+                    meshRenderer->GetModelGUID();
+
+                const AssetInfo* currentAsset =
+                    assetDatabase.FindByGUID(currentGUID);
+
+                std::string modelPreview = "None";
+
+                if (currentAsset != nullptr)
+                {
+                    modelPreview =
+                        std::filesystem::path(currentAsset->path)
+                        .filename().string();
+                }
+
+                if (ImGui::BeginCombo(
+                    "Model",
+                    modelPreview.c_str()))
+                {
+                    const auto& assets = assetDatabase.GetAssets();
+
+                    for (const AssetInfo& asset : assets)
+                    {
+                        if (asset.assetType != "model")
+                            continue;
+
+                        const std::string assetName =
+                            std::filesystem::path(asset.path)
+                            .filename().string();
+
+                        const bool isSelected =
+                            asset.guid == currentGUID;
+
+                        if (ImGui::Selectable(
+                            assetName.c_str(),
+                            isSelected))
+                        {
+                            AssignSubmesh(asset.guid, 0);
+                        }
+
+                        if (isSelected)
+                            ImGui::SetItemDefaultFocus();
+                    }
+
+                    ImGui::EndCombo();
+                }
+
+                // ------------------------------------
+                // SUBMESH SELECTOR
+                // ------------------------------------
+
+                const std::string selectedGUID =
+                    meshRenderer->GetModelGUID();
+
+                if (!selectedGUID.empty())
+                {
+                    // Asegurarnos de que el modelo está cargado.
+                    std::size_t firstMeshIndex = 0;
+
+                    resourceManager.LoadMeshFromLibrary(
+                        selectedGUID,
+                        0,
+                        firstMeshIndex
+                    );
+
+                    const Mesh* currentMesh =
+                        resourceManager.GetMesh(
+                            selectedGUID,
+                            meshRenderer->GetSubMeshIndex()
+                        );
+
+                    std::string submeshPreview = "None";
+
+                    if (currentMesh != nullptr)
+                        submeshPreview = currentMesh->name;
+
+                    if (ImGui::BeginCombo(
+                        "Submesh",
+                        submeshPreview.c_str()))
+                    {
+                        for (std::size_t i = 0; ; ++i)
+                        {
+                            const Mesh* mesh =
+                                resourceManager.GetMesh(selectedGUID, i);
+
+                            if (mesh == nullptr)
+                                break;
+
+                            const bool isSelected =
+                                i == meshRenderer->GetSubMeshIndex();
+
+                            std::string submeshName = mesh->name;
+
+                            if (submeshName.empty())
+                                submeshName = "Submesh " + std::to_string(i);
+
+                            if (ImGui::Selectable(
+                                submeshName.c_str(),
+                                isSelected))
+                            {
+                                AssignSubmesh(selectedGUID, i);
+                            }
+
+                            if (isSelected)
+                                ImGui::SetItemDefaultFocus();
+                        }
+
+                        ImGui::EndCombo();
+                    }
+                }
+
+                // ------------------------------------
+                // MODEL DRAG & DROP
+                // ------------------------------------
+
+                ImGui::Button(
+                    "Drop a model here",
+                    ImVec2(-1.0f, 45.0f)
+                );
+
+                if (ImGui::BeginDragDropTarget())
+                {
+                    const ImGuiPayload* payload =
+                        ImGui::AcceptDragDropPayload("ASSET_MODEL_GUID");
+
+                    if (payload != nullptr &&
+                        payload->IsDelivery() &&
+                        payload->Data != nullptr &&
+                        engine.resourceManager != nullptr)
+                    {
+                        const char* droppedGUID =
+                            static_cast<const char*>(payload->Data);
+
+                        const AssetInfo* droppedAsset =
+                            assetDatabase.FindByGUID(droppedGUID);
+
+                        if (droppedAsset != nullptr &&
+                            droppedAsset->assetType == "model")
+                        {
+                            AssignSubmesh(droppedAsset->guid, 0);
+                        }
+                    }
+
+                    ImGui::EndDragDropTarget();
+                }
+            }
+
+            ImGui::Separator();
+
+            ImGui::Text(
+                "Mesh index: %zu",
+                meshRenderer->GetMeshIndex()
+            );
+
+            ImGui::Text(
+                "Has mesh: %s",
+                meshRenderer->HasMesh() ? "Yes" : "No"
+            );
+        }
+    }
+      
+    // ========================================================
+// TEXTURE COMPONENT
+// ========================================================
+
+    Component* textureBase =
+        selectedObject->GetComponent(ComponentType::Texture);
+
+    if (textureBase != nullptr)
+    {
+        auto* textureComponent =
+            static_cast<TextureComponent*>(textureBase);
+
+        if (ImGui::Button("Remove Texture Component"))
+        {
+            selectedObject->RemoveComponent(textureBase);
+            textureBase = nullptr;
+        }
+
+        if (textureBase != nullptr &&
+            ImGui::CollapsingHeader(
+                "Texture",
+                ImGuiTreeNodeFlags_DefaultOpen))
+        {
+            auto& engine = Engine::GetInstance();
+
+            // ========================================
             // TEXTURE DRAG & DROP
             // ========================================
 
@@ -5400,142 +5690,56 @@ void Editor::DrawInspector()
                 const ImGuiPayload* payload =
                     ImGui::AcceptDragDropPayload("ASSET_TEXTURE_GUID");
 
-                if (payload != nullptr && payload->IsDelivery())
+                if (payload != nullptr &&
+                    payload->IsDelivery() &&
+                    payload->Data != nullptr &&
+                    engine.resourceManager != nullptr)
                 {
-                    auto& engine = Engine::GetInstance();
+                    const char* droppedGUID =
+                        static_cast<const char*>(payload->Data);
 
-                    if (payload->Data != nullptr &&
-                        payload->DataSize > 0 &&
-                        engine.resourceManager != nullptr)
+                    const AssetInfo* droppedAsset =
+                        engine.resourceManager
+                        ->GetAssetDatabase()
+                        .FindByGUID(droppedGUID);
+
+                    if (droppedAsset != nullptr &&
+                        droppedAsset->assetType == "texture")
                     {
-                        const char* droppedGUID =
-                            static_cast<const char*>(payload->Data);
+                        textureComponent->SetTextureGUID(
+                            droppedAsset->guid
+                        );
 
-                        const AssetInfo* droppedAsset =
-                            engine.resourceManager
-                            ->GetAssetDatabase()
-                            .FindByGUID(droppedGUID);
-
-                        if (droppedAsset != nullptr &&
-                            droppedAsset->assetType == "texture")
-                        {
-                            meshRenderer->SetTextureGUID(
-                                droppedAsset->guid
-                            );
-
-                            // La textura personalizada tiene prioridad.
-                            meshRenderer->SetUseCheckerboard(false);
-
-                            LOG(
-                                "Texture assigned to MeshRenderer: %s",
-                                droppedAsset->guid.c_str()
-                            );
-                        }
+                        LOG(
+                            "Texture assigned to TextureComponent: %s",
+                            droppedAsset->guid.c_str()
+                        );
                     }
                 }
 
                 ImGui::EndDragDropTarget();
             }
-            ImGui::Text(
-                "Mesh index: %zu",
-                meshRenderer->GetMeshIndex()
-            );
 
-            ImGui::Text(
-                "Has mesh: %s",
-                meshRenderer->HasMesh() ? "Yes" : "No"
-            );
-
-            ImGui::Separator();
-            ImGui::Text("Normals");
-
-            bool faceNormals = meshRenderer->GetShowFaceNormals();
-
-            if (ImGui::Checkbox("Face Normals", &faceNormals))
-            {
-                meshRenderer->SetShowFaceNormals(faceNormals);
-            }
-
-            bool vertexNormals = meshRenderer->GetShowVertexNormals();
-
-            if (ImGui::Checkbox("Vertex Normals", &vertexNormals))
-            {
-                meshRenderer->SetShowVertexNormals(vertexNormals);
-            }
-        }
-    }
-      
-
-
-    // ========================================================
-    // TEXTURE
-    // ========================================================
-
-    if (ImGui::CollapsingHeader(
-        "Texture",
-        ImGuiTreeNodeFlags_DefaultOpen))
-    {
-        auto& engine = Engine::GetInstance();
-
-        Component* rendererBase =
-            selectedObject->GetComponent(
-                ComponentType::MeshRenderer
-            );
-
-        if (rendererBase != nullptr)
-        {
-            auto* meshRenderer =
-                static_cast<MeshRenderer*>(rendererBase);
+            // ========================================
+            // TEXTURE INFORMATION
+            // ========================================
 
             GLuint textureID = 0;
-
             int width = 0;
             int height = 0;
 
             std::string path;
             const char* source = "None";
 
+            const std::string& guid =
+                textureComponent->GetTextureGUID();
+
             // ========================================
-            // TEXTURA IMPORTADA
+            // CUSTOM TEXTURE
             // ========================================
 
-            if (meshRenderer->HasMesh())
+            if (!guid.empty())
             {
-                std::size_t index =
-                    meshRenderer->GetMeshIndex();
-
-                const auto& meshes =
-                    engine.resourceManager->GetMeshes();
-
-                if (index < meshes.size())
-                {
-                    path = meshes[index].diffuseTexture;
-                }
-
-                if (index < engine.render->modelMeshes.size())
-                {
-                    const auto& gpuMesh =
-                        engine.render->modelMeshes[index];
-
-                    textureID = gpuMesh.textureID;
-                    width = gpuMesh.textureWidth;
-                    height = gpuMesh.textureHeight;
-                }
-
-                source = path.empty()
-                    ? "No imported texture"
-                    : "Imported mesh";
-            }
-
-            // ========================================
-            // TEXTURA PERSONALIZADA
-            // ========================================
-
-            if (meshRenderer->HasTextureOverride())
-            {
-                const std::string& guid =
-                    meshRenderer->GetTextureGUID();
-
                 path = "GUID: " + guid;
 
                 if (engine.render != nullptr)
@@ -5551,43 +5755,100 @@ void Editor::DrawInspector()
                 }
 
                 source = "Custom texture";
-            }
-            if (meshRenderer->HasTextureOverride())
-            {
+
                 if (ImGui::Button("Remove Custom Texture"))
                 {
-                    meshRenderer->ClearTextureOverride();
+                    textureComponent->ClearTexture();
+
+                    textureID = 0;
+                    width = 0;
+                    height = 0;
+                    path.clear();
+                    source = "None";
                 }
             }
+
+            // ========================================
+            // IMPORTED MESH TEXTURE (FALLBACK)
+            // ========================================
+
+            Component* rendererBase =
+                selectedObject->GetComponent(
+                    ComponentType::MeshRenderer
+                );
+
+            MeshRenderer* meshRenderer = nullptr;
+
+            if (rendererBase != nullptr)
+            {
+                meshRenderer =
+                    static_cast<MeshRenderer*>(rendererBase);
+            }
+
+            if (guid.empty() &&
+                meshRenderer != nullptr &&
+                meshRenderer->HasMesh())
+            {
+                const std::size_t index =
+                    meshRenderer->GetMeshIndex();
+
+                if (engine.resourceManager != nullptr)
+                {
+                    const auto& meshes =
+                        engine.resourceManager->GetMeshes();
+
+                    if (index < meshes.size())
+                    {
+                        path = meshes[index].diffuseTexture;
+                    }
+                }
+
+                if (engine.render != nullptr &&
+                    index < engine.render->modelMeshes.size())
+                {
+                    const auto& gpuMesh =
+                        engine.render->modelMeshes[index];
+
+                    textureID = gpuMesh.textureID;
+                    width = gpuMesh.textureWidth;
+                    height = gpuMesh.textureHeight;
+                }
+
+                source = path.empty()
+                    ? "No imported texture"
+                    : "Imported mesh";
+            }
+
             // ========================================
             // CHECKERBOARD
             // ========================================
 
-            bool checkerboard =
-                meshRenderer->GetUseCheckerboard();
-
-            if (ImGui::Checkbox(
-                "Use Checkerboard",
-                &checkerboard))
+            if (meshRenderer != nullptr)
             {
-                meshRenderer->SetUseCheckerboard(checkerboard);
-            }
+                bool checkerboard =
+                    meshRenderer->GetUseCheckerboard();
 
-            if (checkerboard)
-            {
-                textureID =
-                    engine.render->GetCheckerboardTexture();
+                if (ImGui::Checkbox(
+                    "Use Checkerboard",
+                    &checkerboard))
+                {
+                    meshRenderer->SetUseCheckerboard(checkerboard);
+                }
 
-                path = "Generated Checkerboard";
+                if (checkerboard && engine.render != nullptr)
+                {
+                    textureID =
+                        engine.render->GetCheckerboardTexture();
 
-                width = 64;
-                height = 64;
-
-                source = "Checkerboard";
+                    path = "Generated Checkerboard";
+                    width = 64;
+                    height = 64;
+                    source = "Checkerboard";
+                }
             }
 
             // ========================================
-            // INFORMACIÓN
+            // INFORMATION
             // ========================================
 
             ImGui::Separator();
@@ -6101,6 +6362,88 @@ void Editor::DrawTimeWindow()
         "Real Time Delta Time: %.4f s",
         time.GetRealDeltaTime()
     );
+
+    ImGui::End();
+}
+
+void Editor::DrawResourceManager()
+{
+    auto& engine = Engine::GetInstance();
+
+    if (!engine.resourceManager || !engine.scene)
+        return;
+
+    if (!ImGui::Begin("Resource Manager", &showResourceManager))
+    {
+        ImGui::End();
+        return;
+    }
+
+    const auto& references =
+        engine.resourceManager->GetResourceReferences();
+
+    ImGui::Text(
+        "Resources in use: %zu",
+        references.size()
+    );
+
+    ImGui::Separator();
+
+    if (references.empty())
+    {
+        ImGui::TextDisabled("No resources are currently referenced.");
+    }
+
+    for (const auto& pair : references)
+    {
+        const ResourceReference& resource = pair.second;
+
+        ImGui::PushID(resource.guid.c_str());
+
+        std::string label =
+            resource.resourceName +
+            " (" + resource.resourceType + ")";
+
+        if (ImGui::TreeNode(
+            label.c_str(),
+            "%s - %zu users",
+            label.c_str(),
+            resource.users.size()))
+        {
+            ImGui::TextWrapped(
+                "GUID: %s",
+                resource.guid.c_str()
+            );
+
+            ImGui::Separator();
+            ImGui::Text("Used by:");
+
+            for (const std::string& uid : resource.users)
+            {
+                GameObject* object =
+                    engine.scene->FindGameObjectByUID(uid);
+
+                if (object)
+                {
+                    ImGui::BulletText(
+                        "%s",
+                        object->GetName().c_str()
+                    );
+                }
+                else
+                {
+                    ImGui::BulletText(
+                        "Unknown GameObject (%s)",
+                        uid.c_str()
+                    );
+                }
+            }
+
+            ImGui::TreePop();
+        }
+
+        ImGui::PopID();
+    }
 
     ImGui::End();
 }

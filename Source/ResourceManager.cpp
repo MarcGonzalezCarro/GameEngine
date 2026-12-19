@@ -6,6 +6,7 @@
 #include "Render.h"
 #include "ModelImporter.h"
 #include "TextureSerializer.h"
+#include "Components/TextureComponent.h"
 #include "Log.h"
 #include "Engine.h"
 #include "Scene/Scene.h"
@@ -28,6 +29,7 @@
 #include "MeshSerializer.h"
 #include <cstring>
 #include <limits>
+#include <functional>
 
 #ifndef SUPERENGINE_PROJECT_ROOT
 #define SUPERENGINE_PROJECT_ROOT "."
@@ -2654,4 +2656,153 @@ bool ResourceManager::DeleteAsset(
         asset.path.c_str());
 
     return true;
+}
+
+void ResourceManager::RegisterResourceUser(
+    const std::string& guid,
+    const std::string& resourceName,
+    const std::string& resourceType,
+    const std::string& gameObjectUID)
+{
+    if (guid.empty() || gameObjectUID.empty())
+        return;
+
+    ResourceReference& reference = resourceReferences[guid];
+
+    reference.guid = guid;
+    reference.resourceName = resourceName;
+    reference.resourceType = resourceType;
+
+    // unordered_set evita contar dos veces
+    // al mismo GameObject para el mismo recurso.
+    reference.users.insert(gameObjectUID);
+}
+
+
+void ResourceManager::UnregisterResourceUser(
+    const std::string& guid,
+    const std::string& gameObjectUID)
+{
+    auto it = resourceReferences.find(guid);
+
+    if (it == resourceReferences.end())
+        return;
+
+    it->second.users.erase(gameObjectUID);
+
+    if (it->second.users.empty())
+        resourceReferences.erase(it);
+}
+
+
+void ResourceManager::ClearResourceUsers()
+{
+    resourceReferences.clear();
+}
+
+
+const std::unordered_map<std::string, ResourceReference>&
+ResourceManager::GetResourceReferences() const
+{
+    return resourceReferences;
+}
+
+
+void ResourceManager::RebuildResourceReferences(const Scene& scene)
+{
+    ClearResourceUsers();
+
+    std::function<void(const GameObject&)> collectReferences;
+
+    collectReferences = [&](const GameObject& object)
+    {
+        const std::string& objectUID = object.GetUID();
+
+        for (const auto& component : object.GetComponents())
+        {
+            if (!component)
+                continue;
+
+            // ----------------------------------------
+            // MESH / MODEL
+            // ----------------------------------------
+
+            if (component->GetType() == ComponentType::MeshRenderer)
+            {
+                const auto* meshRenderer =
+                    static_cast<const MeshRenderer*>(component.get());
+
+                const std::string& guid =
+                    meshRenderer->GetModelGUID();
+
+                if (!guid.empty())
+                {
+                    std::string resourceName = guid;
+                    const AssetInfo* asset =
+                        assetDatabase.FindByGUID(guid);
+
+                    if (asset != nullptr)
+                    {
+                        resourceName =
+                            std::filesystem::path(asset->path)
+                            .stem().string();
+                    }
+
+                    RegisterResourceUser(
+                        guid,
+                        resourceName,
+                        "Model",
+                        objectUID
+                    );
+                }
+            }
+
+            // ----------------------------------------
+            // TEXTURE
+            // ----------------------------------------
+
+            else if (component->GetType() == ComponentType::Texture)
+            {
+                const auto* textureComponent =
+                    static_cast<const TextureComponent*>(component.get());
+
+                const std::string& guid =
+                    textureComponent->GetTextureGUID();
+
+                if (!guid.empty())
+                {
+                    std::string resourceName = guid;
+                    const AssetInfo* asset =
+                        assetDatabase.FindByGUID(guid);
+
+                    if (asset != nullptr)
+                    {
+                        resourceName =
+                            std::filesystem::path(asset->path)
+                            .stem().string();
+                    }
+
+                    RegisterResourceUser(
+                        guid,
+                        resourceName,
+                        "Texture",
+                        objectUID
+                    );
+                }
+            }
+        }
+
+        // Recorrer también los hijos.
+        for (const auto& child : object.GetChildren())
+        {
+            if (child)
+                collectReferences(*child);
+        }
+    };
+
+    for (const auto& root : scene.GetRootObjects())
+    {
+        if (root)
+            collectReferences(*root);
+    }
 }

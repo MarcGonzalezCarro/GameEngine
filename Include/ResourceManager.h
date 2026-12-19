@@ -4,7 +4,7 @@
 #include "AssetDatabase.h"
 #include "Mesh.h"
 #include "TextureSerializer.h"
-
+#include <unordered_set>
 #include <vector>
 #include <filesystem>
 #include <assimp/cimport.h>
@@ -30,6 +30,18 @@ struct Texture
 // ============================================================
 // ASSETS
 // ============================================================
+
+struct ResourceReference
+{
+    std::string guid;
+    std::string resourceName;
+    std::string resourceType;
+
+    // UID de los GameObjects que utilizan este recurso.
+    std::unordered_set<std::string> users;
+};
+
+class Scene;
 
 class ResourceManager : public Module
 {
@@ -145,6 +157,30 @@ public:
 
     bool ReimportAsset(const std::string& assetPath);
     bool DeleteAsset(const std::string& assetPath);
+
+    // ========================================================
+    // RESOURCE REFERENCES
+    // ========================================================
+
+    void RegisterResourceUser(
+        const std::string& guid,
+        const std::string& resourceName,
+        const std::string& resourceType,
+        const std::string& gameObjectUID
+    );
+
+    void UnregisterResourceUser(
+        const std::string& guid,
+        const std::string& gameObjectUID
+    );
+
+    void ClearResourceUsers();
+
+    const std::unordered_map<std::string, ResourceReference>&
+        GetResourceReferences() const;
+
+    void RebuildResourceReferences(const Scene& scene);
+
 private:
 
     // --------------------------------------------------------
@@ -166,4 +202,8 @@ private:
 
     static constexpr std::size_t InvalidMeshIndex =
         std::numeric_limits<std::size_t>::max();
+
+    // GUID -> información de referencias del recurso.
+    std::unordered_map<std::string, ResourceReference>
+        resourceReferences;
 };

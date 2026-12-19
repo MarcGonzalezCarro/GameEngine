@@ -12,7 +12,7 @@
 #include "Components/MeshRenderer.h"
 #include "Components/Transform.h"
 #include <string>
-
+#include "ResourceManager.h"
 #include "Components/TextureComponent.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
@@ -1349,69 +1349,50 @@ GLuint Render::GetOrLoadOverrideTexture(
     if (textureGUID.empty())
         return 0;
 
-    // 1. Comprobar caché, incluidos los fallos anteriores.
+    // 1. Comprobar si ya está cargada.
     auto it = textureOverrides.find(textureGUID);
 
     if (it != textureOverrides.end())
         return it->second.textureID;
 
     // 2. Comprobar ResourceManager.
-    auto& resourceManager =
-        Engine::GetInstance().resourceManager;
+    auto& engine = Engine::GetInstance();
 
-    if (resourceManager == nullptr)
+    if (engine.resourceManager == nullptr)
         return 0;
 
-    // 3. Cargar desde Library mediante GUID.
+    // 3. Cargar la textura desde Library usando su GUID.
     Texture texture;
 
-    if (!resourceManager->LoadTextureFromLibrary(
+    if (!engine.resourceManager->LoadTextureFromLibrary(
         textureGUID,
         texture))
     {
         LOG(
-            "Failed to load texture override from Library: %s",
+            "Failed to load texture from Library: %s",
             textureGUID.c_str()
         );
-
-        // Guardamos también los fallos para no reintentarlo
-        // en cada frame.
-        TextureOverride failedData;
-        failedData.textureID = 0;
-        failedData.width = 0;
-        failedData.height = 0;
-        failedData.failed = true;
-
-        textureOverrides.emplace(textureGUID, failedData);
 
         return 0;
     }
 
     // 4. Subir la textura a OpenGL.
-    const GLuint textureID = UploadTexture(texture);
+    GLuint textureID = UploadTexture(texture);
 
     if (textureID == 0)
-    {
-        TextureOverride failedData;
-        failedData.failed = true;
-
-        textureOverrides.emplace(textureGUID, failedData);
-
         return 0;
-    }
 
-    // 5. Guardar resultado en caché.
+    // 5. Guardar en caché.
     TextureOverride overrideData;
 
     overrideData.textureID = textureID;
     overrideData.width = texture.width;
     overrideData.height = texture.height;
-    overrideData.failed = false;
 
     textureOverrides.emplace(textureGUID, overrideData);
 
     LOG(
-        "Texture override loaded: %s (%d x %d)",
+        "Texture loaded from Library: %s (%d x %d)",
         textureGUID.c_str(),
         texture.width,
         texture.height
@@ -1828,6 +1809,9 @@ bool Render::PostUpdate()
                 Component* rendererComponent =
                     object.GetComponent(ComponentType::MeshRenderer);
 
+                Component* textureComponent =
+                    object.GetComponent(ComponentType::Texture);
+
                 // ------------------------------------------------
                 // DETERMINAR SI DEBEMOS DIBUJAR ESTE OBJETO
                 // ------------------------------------------------
@@ -1910,18 +1894,40 @@ bool Render::PostUpdate()
 
                         GLuint textureID = gpuMesh.textureID;
 
-                        if (meshRenderer->HasTextureOverride())
-                        {
-                            const GLuint overrideID =
-                                GetOrLoadOverrideTexture(
-                                    meshRenderer->GetTextureGUID()
-                                );
+                        bool hasCustomTexture = false;
 
-                            if (overrideID != 0)
-                                textureID = overrideID;
+                        // ----------------------------------------
+                        // TEXTURE COMPONENT
+                        // ----------------------------------------
+
+                        if (textureComponent != nullptr)
+                        {
+                            auto* texture =
+                                static_cast<TextureComponent*>(textureComponent);
+
+                            const std::string& textureGUID =
+                                texture->GetTextureGUID();
+
+                            if (!textureGUID.empty())
+                            {
+                                GLuint overrideID =
+                                    GetOrLoadOverrideTexture(textureGUID);
+
+                                if (overrideID != 0)
+                                {
+                                    textureID = overrideID;
+                                    hasCustomTexture = true;
+                                }
+                            }
                         }
 
-                        if (meshRenderer->GetUseCheckerboard())
+                        // ----------------------------------------
+                        // CHECKERBOARD
+                        // ----------------------------------------
+
+                        // La textura personalizada tiene prioridad.
+                        if (!hasCustomTexture &&
+                            meshRenderer->GetUseCheckerboard())
                         {
                             textureID = checkerboardTexture;
                         }

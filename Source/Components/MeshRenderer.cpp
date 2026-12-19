@@ -49,8 +49,6 @@ nlohmann::json MeshRenderer::Serialize() const
     data["MeshGUID"] = modelGUID;
     data["SubMeshIndex"] = subMeshIndex;
 
-    data["TextureGUID"] = textureGUID;
-
     data["ShowFaceNormals"] = showFaceNormals;
     data["ShowVertexNormals"] = showVertexNormals;
     data["UseCheckerboard"] = useCheckerboard;
@@ -183,8 +181,6 @@ bool MeshRenderer::Deserialize(const nlohmann::json& data)
 
     modelGUID = newGUID;
     subMeshIndex = static_cast<std::size_t>(index);
-
-    textureGUID = data.value("TextureGUID", std::string());
 
     showFaceNormals = data["ShowFaceNormals"].get<bool>();
     showVertexNormals = data["ShowVertexNormals"].get<bool>();

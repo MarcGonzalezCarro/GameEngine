@@ -65,6 +65,7 @@ private:
     void DrawMainMenu();
     void DrawDockspace();
     void DrawConfiguration();
+    void DrawResourceManager();
     void DrawAbout();
     void DrawProjectWindow();
     void DrawProjectFolderTree(
@@ -89,6 +90,7 @@ private:
     bool showConsole = true;
     bool sceneHovered = false;
     bool sceneFocused = false;
+    bool showResourceManager = true;
 
     bool showConfiguration = false;
     bool showAbout = false;
